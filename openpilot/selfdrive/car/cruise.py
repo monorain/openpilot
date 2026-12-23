@@ -161,15 +161,27 @@ from openpilot.common.params import Params
 #from openpilot.selfdrive.selfdrived.events import Events
 #EventName = log.OnroadEvent.EventName
 
+# A lower road limit walks the set speed down at this rate instead of jumping (half the usual camera rate, ~1 km/h per 0.5 s).
+ROAD_LIMIT_RAMP_DECEL = 0.6  # m/s^2
+
 class VCruiseCarrot:
   # Class defaults keep VCruiseCarrot.__new__ test helpers working; update_v_cruise sets them per instance.
   _road_limit_live = False
   _speed_up_limit = 0
+  _live_limit_only = False
+  _road_ramp_target = None  # set speed a road limit ramp is heading to, None = no ramp
+  _road_ramp_kph = 0.
+  _road_ramp_out = 0.
+  _road_restore = None  # (driver's set speed, limit) before road limits lowered it
+  _road_restore_out = 0.
   lead_entry = None
   _preview_accel = None
 
   def __init__(self, CP):
     self.CP = CP
+    # The gasoline Casper's navigation reports a limit only on some roads (0 elsewhere). A remembered 80 must not raise the
+    # set speed on the unknown road that follows.
+    self._live_limit_only = str(getattr(CP, "carFingerprint", "")) == "HYUNDAI_CASPER"
     self.bluetooth_commands = CommandReader('cruise')
     self.assistant_speed = AssistantSpeed()
     self.assistant_speed_valid = False
@@ -910,7 +922,51 @@ class VCruiseCarrot:
     stock = getattr(CS, 'speedLimit', 0)
     return min(stock, self.nRoadLimitSpeed) if stock > 0 else 0
 
+  def _start_road_ramp(self, v_cruise_kph, target_kph):
+    # Same final set speed as before, reached in 1 km/h steps from the current speed. Without cruise there is no slowdown
+    # to smooth, and a set speed already above the current speed can drop to it at once.
+    self._road_ramp_target = None
+    start_kph = min(v_cruise_kph, max(self.v_ego_kph_set, target_kph))
+    if not self.enabled_last or start_kph <= target_kph:
+      return target_kph
+    self._road_ramp_target = target_kph
+    self._road_ramp_kph = start_kph
+    self._road_ramp_out = start_kph
+    return start_kph
+
+  def _step_road_ramp(self, v_cruise_kph):
+    if self._road_ramp_target is None:
+      return v_cruise_kph
+    if abs(v_cruise_kph - self._road_ramp_out) > 1e-3 or self.nRoadLimitSpeed > self.nRoadLimitSpeed_last:
+      # The driver (button, accelerator) or another rule set a new speed, or the limit rose again: stop here.
+      self._road_ramp_target = None
+      return v_cruise_kph
+    self._road_ramp_kph -= ROAD_LIMIT_RAMP_DECEL * CV.MS_TO_KPH * 0.01
+    if not self.enabled_last or self._road_ramp_kph <= self._road_ramp_target:
+      v_cruise_kph, self._road_ramp_target = self._road_ramp_target, None
+      return v_cruise_kph
+    self._road_ramp_out = min(v_cruise_kph, max(self._road_ramp_target, math.ceil(self._road_ramp_kph)))
+    return self._road_ramp_out
+
+  def _restore_road_speed(self, v_cruise_kph):
+    # Motorway entry: 80 -> 40 on the ramp lowered the set speed, then 80 again. Give back the driver's own set speed, never
+    # more, once a reported limit is back at the earlier level. Any speed change by the driver or cruise off forgets it.
+    if self._road_restore is None:
+      return v_cruise_kph
+    set_kph, limit = self._road_restore
+    if not self.enabled_last or abs(v_cruise_kph - self._road_restore_out) > 1e-3:
+      self._road_restore = None
+    elif self.nRoadLimitSpeed > self.nRoadLimitSpeed_last and self._speed_up_limit >= limit:
+      self._road_restore = None
+      v_cruise_kph = max(v_cruise_kph, set_kph)
+    return v_cruise_kph
+
   def _auto_speed_up(self, v_cruise_kph):
+    v_cruise_kph = self._restore_road_speed(v_cruise_kph)
+    v_cruise_kph = self._road_restore_out = self._apply_road_limit(self._step_road_ramp(v_cruise_kph))
+    return v_cruise_kph
+
+  def _apply_road_limit(self, v_cruise_kph):
     #if self._pause_auto_speed_up:
     #  return v_cruise_kph
     if not self._pause_auto_speed_up and self.applyModelSpeed != 0.0:
@@ -927,20 +983,29 @@ class VCruiseCarrot:
     if road_limit_kph < 1.0:
       return v_cruise_kph
 
+    limit_known = not self._live_limit_only or self._speed_up_limit > 0
     if self.autoRoadSpeedLimitOffset > 0:
-      self._v_cruise_kph_at_brake = self.nRoadLimitSpeed + self.autoRoadSpeedLimitOffset
+      resume_kph = self.nRoadLimitSpeed + self.autoRoadSpeedLimitOffset
+      if not limit_known:  # resume at the driver's own set speed at most, or at the current speed before the first one
+        resume_kph = min(resume_kph, v_cruise_kph) if self._cruise_speed_initialized else 0
+      self._v_cruise_kph_at_brake = resume_kph
 
-    if not self._pause_auto_speed_up and self.v_lead_kph + 5 > v_cruise_kph and v_cruise_kph < road_limit_kph and self.d_rel < 60:
+    if limit_known and not self._pause_auto_speed_up and self.v_lead_kph + 5 > v_cruise_kph and v_cruise_kph < road_limit_kph and self.d_rel < 60:
       v_cruise_kph = min(v_cruise_kph + 5, road_limit_kph)
     elif self.autoRoadSpeedAdjust < 0 and self.nRoadLimitSpeed != self.nRoadLimitSpeed_last:  # 도로제한속도가 바뀌면, 바뀐속도로 속도를 바꿈.
       if self.autoRoadSpeedLimitOffset < 0:
-        v_cruise_kph = self.nRoadLimitSpeed * self.autoNaviSpeedSafetyFactor
+        target_kph = self.nRoadLimitSpeed * self.autoNaviSpeedSafetyFactor
       else:
-        v_cruise_kph = self.nRoadLimitSpeed + self.autoRoadSpeedLimitOffset
+        target_kph = self.nRoadLimitSpeed + self.autoRoadSpeedLimitOffset
+      v_cruise_kph = self._start_road_ramp(v_cruise_kph, target_kph)
     elif self.nRoadLimitSpeed < self.nRoadLimitSpeed_last and self.autoRoadSpeedAdjust > 0:
-      new_road_limit_kph = self.nRoadLimitSpeed * self.autoRoadSpeedAdjust + v_cruise_kph * (1 - self.autoRoadSpeedAdjust)
+      # A second drop during a ramp builds on where that ramp was heading, not on the speed it happened to reach.
+      set_kph = v_cruise_kph if self._road_ramp_target is None else self._road_ramp_target
+      new_road_limit_kph = self.nRoadLimitSpeed * self.autoRoadSpeedAdjust + set_kph * (1 - self.autoRoadSpeedAdjust)
       self._add_log(f"AutoSpeed change {v_cruise_kph} -> {new_road_limit_kph:.1f}")
-      v_cruise_kph = min(v_cruise_kph, new_road_limit_kph)
+      if self._live_limit_only and self._road_restore is None and self.enabled_last:
+        self._road_restore = (set_kph, self.nRoadLimitSpeed_last)
+      v_cruise_kph = self._start_road_ramp(v_cruise_kph, min(set_kph, new_road_limit_kph))
     self.road_limit_kph = road_limit_kph
     self.nRoadLimitSpeed_last = self.nRoadLimitSpeed
     return v_cruise_kph

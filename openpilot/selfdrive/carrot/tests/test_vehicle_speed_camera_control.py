@@ -581,3 +581,22 @@ def test_vehicle_bump_dropout_hold_clears_on_normal_crossing_and_cruise_cancel()
   CS.speedBumpDistance = 0.0
   CS.vCruise = 51.0
   assert serv._effective_vehicle_bump_distance(CS, 0.5, 201.2) == 0.0
+
+
+@pytest.mark.parametrize("offset, expected", [(-1, [31.5, 52.5, 105.]), (0, [30, 50, 100]), (2, [32, 52, 102]), (4, [33, 54, 104]), (20, [33, 70, 120])])
+def test_camera_target_uses_the_offset_instead_of_the_factor(offset, expected):
+  serv = _serv(1)
+  serv.autoNaviSpeedLimitOffset = offset
+  assert [serv._camera_target_speed(limit) for limit in (30, 50, 100)] == pytest.approx(expected)
+
+  # External navigation cameras and the shown section speed use the same target.
+  serv.nSdiType, serv.nSdiSpeedLimit, serv.nSdiDist = 1, 50, 300
+  serv.nSdiBlockType = serv.nSdiPlusType = -1
+  serv.nSdiPlusSpeedLimit = serv.nSdiPlusDist = 0
+  serv.roadcate = 8
+  serv._update_sdi()
+  assert serv.xSpdLimit == pytest.approx(expected[1])
+  CS = _car_state(speed_limit=100)
+  CS.vehicleNaviActive = CS.vehicleNaviSectionActive = True
+  CS.vehicleNaviSpeed = 100
+  assert serv._vehicle_navigation_display(CS) == (True, int(expected[2]), True)

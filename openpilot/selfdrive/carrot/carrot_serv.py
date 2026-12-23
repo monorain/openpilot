@@ -10,6 +10,7 @@ import time
 import numpy as np
 from datetime import datetime
 
+from opendbc.car.hyundai.section_average import camera_offset_target_kph
 from openpilot.cereal import log
 import openpilot.cereal.messaging as messaging
 from openpilot.common.realtime import Ratekeeper
@@ -168,6 +169,8 @@ _NOT_READ = object()
 
 
 class CarrotServ:
+  autoNaviSpeedLimitOffset = -1  # class default for test helpers built with __new__
+
   def __init__(self):
     self.params = Params()
     self.params_memory = Params("/dev/shm/params")
@@ -369,6 +372,7 @@ class CarrotServ:
     self.vehicleNaviRouteDrive = self._get_bool_param("VehicleNaviRouteDrive", False)
     self.vehicleSpeedCameraControlMode = min(3, max(0, self.params.get_int("VehicleSpeedCameraControlMode")))
     self.autoNaviSpeedSafetyFactor = float(self.params.get_int("AutoNaviSpeedSafetyFactor")) * 0.01
+    self.autoNaviSpeedLimitOffset = self._get_int_param("AutoNaviSpeedLimitOffset", -1)
     self.autoNaviSpeedDecelRate = float(self.params.get_int("AutoNaviSpeedDecelRate")) * 0.01
     self.autoNaviCountDownMode = self.params.get_int("AutoNaviCountDownMode")
     self.turnSpeedControlMode= self.params.get_int("TurnSpeedControlMode")
@@ -566,6 +570,12 @@ class CarrotServ:
             not (CS.schoolZoneActive and self.school_zone_suppressed) and
             not (self.vehicleSpeedCameraControlMode == 3 and CS.gasPressed))
 
+  def _camera_target_speed(self, limit_kph):
+    # Speed and section cameras: limit + offset (at most 10% below 50 km/h), or limit x safety factor at -1 (off).
+    if self.autoNaviSpeedLimitOffset >= 0:
+      return camera_offset_target_kph(limit_kph, self.autoNaviSpeedLimitOffset)
+    return limit_kph * self.autoNaviSpeedSafetyFactor
+
   def _speed_bump_control_active(self, distance):
     return distance > self.autoNaviSpeedBumpEndDistance
 
@@ -718,7 +728,7 @@ class CarrotServ:
     if CS.schoolZoneActive:
       speed = 30
     elif getattr(CS, "vehicleNaviSpeed", 0) > 0:
-      speed = int(CS.vehicleNaviSpeed * self.autoNaviSpeedSafetyFactor)
+      speed = int(self._camera_target_speed(CS.vehicleNaviSpeed))
     elif self._speed_bump_control_active(CS.speedBumpDistance):
       speed = int(self.autoNaviSpeedBumpSpeed)
     else:
@@ -1173,7 +1183,7 @@ class CarrotServ:
     # 3: endOSEPS: 구간단속종료
     # 0:감속안함,1:과속카메라,2:+사고방지턱,3:+이동식카메라
     if self.nSdiType in [0,1,2,3,4,7,8, 75, 76] and self.nSdiSpeedLimit > 0 and self.autoNaviSpeedCtrlMode > 0:
-      self.xSpdLimit = self.nSdiSpeedLimit * self.autoNaviSpeedSafetyFactor
+      self.xSpdLimit = self._camera_target_speed(self.nSdiSpeedLimit)
       self.xSpdDist = self.nSdiDist
       self.xSpdType = self.nSdiType
       if self.nSdiBlockType in [2,3]:
@@ -1950,7 +1960,7 @@ class CarrotServ:
         xSpdType = 100
 
       if xSpdType >= 0:
-        self.xSpdLimit = self.nRoadLimitSpeed * self.autoNaviSpeedSafetyFactor if self.nRoadLimitSpeed > 0 else 0
+        self.xSpdLimit = self._camera_target_speed(self.nRoadLimitSpeed) if self.nRoadLimitSpeed > 0 else 0
         self.xSpdDist = distance
         self.xSpdType = xSpdType
 
@@ -2057,7 +2067,7 @@ class CarrotServ:
         self.active_carrot = 4
     if vehicle_speed_camera_active:
       vehicle_camera_speed = self.calculate_current_speed(CS.speedLimitDistance,
-                                                          CS.speedLimit * self.autoNaviSpeedSafetyFactor,
+                                                          self._camera_target_speed(CS.speedLimit),
                                                           self.autoNaviSpeedCtrlEnd,
                                                           self.autoNaviSpeedDecelRate)
       #self.active_carrot = 6
@@ -2082,7 +2092,7 @@ class CarrotServ:
       if vehicle_school_zone_speed < 250:
         self.active_carrot = 6
       if self._vehicle_section_zone_enabled(CS):
-        vehicle_section_zone_speed = CS.vehicleNaviSpeed * self.autoNaviSpeedSafetyFactor
+        vehicle_section_zone_speed = self._camera_target_speed(CS.vehicleNaviSpeed)
         self.active_carrot = 4
 
     #print(f"sdi_speed: {sdi_speed}, vehicle_speed_camera_active: {vehicle_speed_camera_active}, xSpdType: {self.xSpdType}, xSpdDist: {self.xSpdDist}, active_carrot: {self.active_carrot}, v_ego_kph: {v_ego_kph}, nRoadLimitSpeed: {self.nRoadLimitSpeed}")

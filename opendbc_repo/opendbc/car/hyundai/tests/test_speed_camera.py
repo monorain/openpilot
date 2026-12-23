@@ -14,7 +14,7 @@ from opendbc.car.hyundai.carstate import (
   VEHICLE_SPEED_CAMERA_PARAM_UPDATE_FRAMES, is_canfd_navi_camera_active,
 )
 from opendbc.car.hyundai.navi_speedcam import SpeedcamPolicy
-from opendbc.car.hyundai.section_average import SectionAverage
+from opendbc.car.hyundai.section_average import SectionAverage, camera_offset_limit_kph, camera_offset_target_kph
 from opendbc.car.hyundai.values import CAR, Buttons, HyundaiFlags
 
 ButtonType = structs.CarState.ButtonEvent.Type
@@ -37,6 +37,8 @@ class FakeParams:
       return 2
     if key == "AutoNaviSpeedSafetyFactor":
       return 107
+    if key == "AutoNaviSpeedLimitOffset":
+      return -1
     if key == "CruiseButtonLongDelay":
       return 40
     if key in ("AutoNaviSpeedBumpSpeed", "AutoNaviSpeedBumpTime", "AutoNaviSpeedBumpEndDistance", "AutoNaviSpeedDecelRate"):
@@ -1451,6 +1453,52 @@ def test_section_always_auto_unlocks_and_spends_banked_time_up_to_cruise():
   state._apply_section_average(ret, False, False, False)
   assert ret.vehicleNaviSpeed * state.speedcamSafetyFactor == pytest.approx(105.0)
   assert ret.speedLimitDistance == pytest.approx(1500.0)    # end camera spot deceleration preserved
+
+
+@pytest.mark.parametrize("offset, cruise, target", [(0, 105.0, 80), (5, 105.0, 85), (5, 95.0, 85), (5, 83.0, 85)])
+def test_section_average_with_a_camera_offset(offset, cruise, target):
+  state = _section_state()
+  state.speedcamSafetyFactor = 1.10  # must not be used
+  state.speedcamLimitOffset = offset
+  state.speedcam_v_cruise = cruise
+  ret = _section_ret()
+  state._apply_section_average(ret, False, False, False)
+  assert ret.vehicleNaviSpeed + offset == target  # no banked time yet
+  assert state.section_average.limit_kph == pytest.approx(target * CLU_RATIO)
+
+  state.speedcam_time += 60.0
+  ret = _section_ret()
+  state._apply_section_average(ret, False, False, False)
+  assert ret.vehicleNaviSpeed + offset == pytest.approx(max(cruise, target))  # carrot_serv adds the offset back
+
+
+def test_camera_offset_is_capped_at_ten_percent_below_fifty():
+  target = lambda limit: camera_offset_target_kph(limit, 20)
+  assert [target(limit) for limit in (30, 40, 49, 50, 60)] == pytest.approx([33, 44, 53.9, 70, 80])
+  assert camera_offset_target_kph(40, 2) == 42  # a small offset is not raised to 10%
+
+
+@pytest.mark.parametrize("offset", [0, 3, 5, 12, 20])
+def test_camera_offset_inverse_never_exceeds_the_requested_speed(offset):
+  for tenth in range(200, 1500):
+    speed = tenth / 10
+    result = camera_offset_target_kph(camera_offset_limit_kph(speed, offset), offset)
+    assert result <= speed + 1e-6
+    if not 54.9 < speed < 50 + offset:  # no limit gives a target inside the jump at 50
+      assert result == pytest.approx(speed, abs=.02)
+
+
+def test_low_speed_section_uses_the_capped_offset():
+  state = _section_state()
+  state.speedcamLimitOffset = 20
+  state.speedcam_v_cruise = 90.0
+  ret = _section_ret(v_ego=8.0, speed=40.0, speed_limit=40.0)
+  state._apply_section_average(ret, False, False, False)
+  assert state.section_average.limit_kph == pytest.approx(44 * CLU_RATIO)
+  state.speedcam_time += 60.0
+  ret = _section_ret(v_ego=8.0, speed=40.0, speed_limit=40.0)
+  state._apply_section_average(ret, False, False, False)
+  assert 44 <= camera_offset_target_kph(ret.vehicleNaviSpeed, 20) <= 90.0
 
 
 def test_section_never_exceeds_cruise_set_speed_or_intercepts_cruise_buttons():

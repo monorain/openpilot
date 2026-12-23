@@ -61,7 +61,7 @@ Carrot Web 기본값 복원에 쓰이는 `carrot_settings.json`과 Params 최초
 <a id="speed-camera"></a>
 ## 1. 과속카메라
 
-관련 설정은 `AutoNaviSpeedCtrlMode`, `AutoNaviSpeedCtrlEnd`, `AutoNaviRearCameraHoldDistance`, `AutoNaviSpeedDecelRate`, `AutoNaviSpeedSafetyFactor`, `AutoNaviCountDownMode`, `VehicleNaviCanControl`, `VehicleNaviSchoolZoneControl`, `VehicleNaviDecelCancel`(`VehicleNaviDecelCancelBox`, `VehicleNaviDecelCancelMobileZone`, `VehicleNaviDecelCancelBump`, `VehicleNaviDecelCancelUnknown`, `VehicleNaviDecelCancelEarlyWarning`), `VehicleNaviSectionAvgControl`, `VehicleSpeedCameraControlMode`, `VehicleSpeedCameraDistanceTime`입니다.
+관련 설정은 `AutoNaviSpeedCtrlMode`, `AutoNaviSpeedCtrlEnd`, `AutoNaviRearCameraHoldDistance`, `AutoNaviSpeedDecelRate`, `AutoNaviSpeedSafetyFactor`, `AutoNaviSpeedLimitOffset`, `AutoNaviCountDownMode`, `VehicleNaviCanControl`, `VehicleNaviSchoolZoneControl`, `VehicleNaviDecelCancel`(`VehicleNaviDecelCancelBox`, `VehicleNaviDecelCancelMobileZone`, `VehicleNaviDecelCancelBump`, `VehicleNaviDecelCancelUnknown`, `VehicleNaviDecelCancelEarlyWarning`), `VehicleNaviSectionAvgControl`, `VehicleSpeedCameraControlMode`, `VehicleSpeedCameraDistanceTime`입니다.
 
 ### `AutoNaviSpeedCtrlMode`
 
@@ -131,7 +131,7 @@ PV5 구간단속은 평균속도나 남은거리를 계산하지 않습니다. �
 
 ### `VehicleNaviSectionAvgControl`
 
-켜면 구간 제한속도에 `AutoNaviSpeedSafetyFactor`를 곱한 값을 목표 평균속도로 사용합니다. 차량 속도와 계기판 속도는 측정한 속도 비율로 환산합니다. 목표보다 느리게 달려 여유 시간이 생기면 크루즈 설정 속도까지 자동으로 허용합니다. 여유 시간을 다 쓰면 구간 상한으로 돌아가고, 구간이 끝나면 계산을 초기화합니다.
+켜면 구간 제한속도에 `AutoNaviSpeedSafetyFactor`를 곱한 값(`AutoNaviSpeedLimitOffset`이 0 이상이면 오프셋으로 계산한 카메라 목표속도)을 목표 평균속도로 사용합니다. 차량 속도와 계기판 속도는 측정한 속도 비율로 환산합니다. 목표보다 느리게 달려 여유 시간이 생기면 크루즈 설정 속도까지 자동으로 허용합니다. 여유 시간을 다 쓰면 구간 상한으로 돌아가고, 구간이 끝나면 계산을 초기화합니다.
 
 크루즈 버튼과 가속페달은 기존대로 작동합니다. 확인된 구간의 시작·중간·종점 카메라 앞에서는 지점 감속도 적용합니다.
 
@@ -180,6 +180,23 @@ Kia PV5는 순정 내비의 같은 단속 상태·제한속도가 계속 수신�
 
 이 값은 계기판 오차나 법적 허용 범위를 보장하는 설정이 아닙니다. 제한속도 정보 자체가 잘못되면 계산 결과도 잘못됩니다.
 
+### `AutoNaviSpeedLimitOffset`
+
+카메라 목표속도를 비율 대신 일정한 폭으로 정합니다. 기본값 `-1`은 사용하지 않는 상태로, 위의 `AutoNaviSpeedSafetyFactor`를 그대로 사용합니다. `0` 이상이면 안전비율 대신 다음 계산을 사용합니다.
+
+    카메라 목표속도 = 수신한 제한속도 + 오프셋
+
+제한속도가 50km/h 미만이면 오프셋을 크게 정해도 제한속도의 10%까지만 더합니다. 제한 30km/h는 최대 33km/h, 40km/h는 최대 44km/h입니다.
+
+| 값 | 제한 30km/h | 제한 50km/h | 제한 100km/h |
+|---:|---:|---:|---:|
+| -1 (비율 105%) | 31.5km/h | 52.5km/h | 105km/h |
+| 0 | 30km/h | 50km/h | 100km/h |
+| 5 | 33km/h | 55km/h | 105km/h |
+| 10 | 33km/h | 60km/h | 110km/h |
+
+범위는 -1~20km/h입니다. 순정·외부 내비의 과속카메라와 구간단속에 같이 적용되며, 어린이보호구역 30km/h 상한과 방지턱 통과 속도는 바꾸지 않습니다. 도로 제한속도용 `AutoRoadSpeedLimitOffset`과는 별개입니다.
+
 ### `AutoNaviSpeedCtrlEnd`
 
 이 값은 카메라를 지난 뒤 몇 초 동안 감속한다는 뜻이 아닙니다. 코드에서는 목표속도로 달릴 때의 거리 여유를 계산합니다.
@@ -226,7 +243,7 @@ Kia PV5는 순정 내비의 같은 단속 상태·제한속도가 계속 수신�
 ### 카메라 감속 조정 순서
 
 1. 화면에서 이벤트 종류, 제한속도와 남은 거리가 맞는지 확인합니다.
-2. `AutoNaviSpeedSafetyFactor`로 목표속도만 먼저 정합니다.
+2. `AutoNaviSpeedSafetyFactor` 또는 `AutoNaviSpeedLimitOffset`으로 목표속도만 먼저 정합니다.
 3. `AutoNaviSpeedCtrlEnd`로 목표속도 도달 위치를 정합니다.
 4. `AutoNaviSpeedDecelRate`로 접근 감속 곡선을 한 단계씩 조정합니다.
 5. 같은 카메라와 비슷한 진입 속도에서 반복 비교합니다.
@@ -274,12 +291,16 @@ Kia PV5는 순정 내비의 같은 단속 상태·제한속도가 계속 수신�
 
 | 값 | 제한속도가 바뀔 때의 현재 코드 동작 |
 |---:|---|
-| -1 | 제한속도가 오르거나 내려갈 때마다 새 도로 목표로 즉시 맞춤 |
+| -1 | 제한속도가 오르면 새 도로 목표로 즉시 맞추고, 내려가면 서서히 낮춤 |
 | 0 | 기존 설정속도 유지 |
 | 1~99 | 제한속도가 내려갈 때만 현재 설정속도와 새 제한속도의 가중 중간값으로 낮춤 |
 | 100 | 제한속도가 내려갈 때 새 제한속도로 낮춤 |
 
 50%이고 현재 설정속도 100km/h, 새 제한속도 60km/h라면 `(100 × 0.5) + (60 × 0.5) = 80km/h`로 낮춥니다. 이 1~100 분기에서는 오프셋이나 안전비율이 아니라 수신한 도로 제한속도 자체를 사용합니다.
+
+크루즈 작동 중 낮아진 목표는 한 번에 적용하지 않고 현재 속도부터 약 0.6m/s²(약 0.5초에 1km/h)로 내립니다. 도중에 버튼이나 가속페달로 설정속도를 바꾸거나 제한속도가 다시 오르면 멈춥니다.
+
+가솔린 캐스퍼는 순정 내비가 카메라 없는 구간에서 보내는 도로 제한속도도 사용합니다. 1~100 분기에서 낮아진 설정속도는 제한속도가 이전 값 이상으로 돌아오면 운전자가 정했던 속도로 복귀합니다. 제한속도 수신이 끊긴 동안에는 기억한 값으로 설정속도를 올리지 않습니다.
 
 `-1`에서는 다음처럼 새 목표를 정합니다.
 

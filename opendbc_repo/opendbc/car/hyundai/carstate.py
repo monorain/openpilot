@@ -12,7 +12,7 @@ from opendbc.car.hyundai.hyundaicanfd import CanBus
 from opendbc.car.hyundai.casper_scc import CasperSccMonitor
 from opendbc.car.hyundai.navi_speedcam import SpeedcamPolicy
 from opendbc.car.hyundai.navi_turn import NaviTurn
-from opendbc.car.hyundai.section_average import SectionAverage
+from opendbc.car.hyundai.section_average import SectionAverage, camera_offset_limit_kph, camera_offset_target_kph
 from opendbc.car.hyundai.steering_touch import HyundaiSteeringTouch
 from opendbc.car.hyundai.rear_gap import tbt_bsd_inputs
 from opendbc.car.hyundai.canfd_signals import SteeringRateSign, fresh_values, front_bsd, ev4_lane_position
@@ -302,6 +302,8 @@ NUMERIC_TO_TZ = {
 }
 
 class CarState(CarStateBase):
+  speedcamLimitOffset = -1  # class default for test helpers built with __new__
+
   def __init__(self, CP):
     super().__init__(CP)
     can_define = CANDefine(DBC[CP.carFingerprint][Bus.pt])
@@ -1042,7 +1044,10 @@ class CarState(CarStateBase):
     if self.CP.extFlags & HyundaiExtFlags.NAVI_CLUSTER.value:
       speedLimit = cp.vl["Navi_HU"]["SpeedLim_Nav_Clu"]
       speedLimitCam = cp.vl["Navi_HU"]["SpeedLim_Nav_Cam"]
-      ret.speedLimit = speedLimit if speedLimit < 255 and speedLimitCam == 1 else 0
+      # The gasoline Casper also reports the road's own limit between cameras (General=1, 0 = unknown). It has no camera
+      # distance, so it only feeds the road limit and never camera braking. Not checked on other classic CAN cars.
+      road_limit = self.CP.carFingerprint == CAR.HYUNDAI_CASPER and cp.vl["Navi_HU"]["SpeedLim_Nav_General"] == 1
+      ret.speedLimit = speedLimit if speedLimit < 255 and (speedLimitCam == 1 or road_limit) else 0
       speed_limit_cam = speedLimitCam == 1
     else:
       ret.speedLimit = 0
@@ -1147,8 +1152,10 @@ class CarState(CarStateBase):
     self.speedcamBumpEndDistance = min(5000, max(0, self.op_params.get_int("AutoNaviSpeedBumpEndDistance"))) * 0.01
     self.speedcamDecelRate = self.op_params.get_int("AutoNaviSpeedDecelRate") * 0.01
     self.speedcamSectionAvgControl = self.op_params.get_bool("VehicleNaviSectionAvgControl")
-    # The existing section cap is limit x AutoNaviSpeedSafetyFactor (carrot_serv); unlock only above it.
+    # The existing section cap is limit x AutoNaviSpeedSafetyFactor, or camera_offset_target_kph when
+    # AutoNaviSpeedLimitOffset is 0 or more (carrot_serv); unlock only above it.
     self.speedcamSafetyFactor = self.op_params.get_int("AutoNaviSpeedSafetyFactor") * 0.01
+    self.speedcamLimitOffset = self.op_params.get_int("AutoNaviSpeedLimitOffset")
     self.speedcamLongPressFrames = self.op_params.get_int("CruiseButtonLongDelay")  # cruise.py long press
 
   def _update_speedcam_decel_long_press(self):
@@ -1227,9 +1234,9 @@ class CarState(CarStateBase):
   def _apply_section_average(self, ret, accel_rising, gas_tok, decel_long_press):
     """Always-on flexible section-average speed control.
 
-    Target running average is the safety-factored limit (section_speed * speedcamSafetyFactor,
-    cluster speed). Time banked below that target is spent automatically up to the cruise set
-    speed while preserving spot deceleration for start, intermediate, and end cameras.
+    Target running average is the camera target (section_speed * speedcamSafetyFactor, or
+    camera_offset_target_kph, cluster speed). Time banked below that target is spent automatically up to
+    the cruise set speed while preserving spot deceleration for start, intermediate, and end cameras.
     """
     self.speedcam_time += DT_CTRL
     if ret.vEgo > 3.0 and 0.5 < ret.vCluRatio < 1.2:
@@ -1242,7 +1249,10 @@ class CarState(CarStateBase):
               ret.vehicleNaviSectionActive and ret.vehicleNaviSpeed > 0)
     section_speed = int(round(ret.vehicleNaviSpeed)) if active else 0
     safety_factor = max(self.speedcamSafetyFactor, 0.5)
-    target_ego_kph = section_speed * safety_factor * clu_ratio if active else 0.0
+    use_offset = self.speedcamLimitOffset >= 0
+    target_cluster_kph = (camera_offset_target_kph(section_speed, self.speedcamLimitOffset) if use_offset else
+                          section_speed * safety_factor)
+    target_ego_kph = target_cluster_kph * clu_ratio if active else 0.0
 
     section = self.section_average
     section.update(active, target_ego_kph, self.speedcam_time, self.totalDistance,
@@ -1260,12 +1270,14 @@ class CarState(CarStateBase):
       desired_cluster_kph = allowance_ego / clu_ratio
       if 0.0 < self.speedcam_v_cruise < 250.0:
         desired_cluster_kph = min(desired_cluster_kph, self.speedcam_v_cruise)
-      navi_speed = desired_cluster_kph / safety_factor
+      # carrot_serv applies the offset or factor again, so take it out here.
+      navi_speed = (camera_offset_limit_kph(desired_cluster_kph, self.speedcamLimitOffset) if use_offset else
+                    desired_cluster_kph / safety_factor)
       if navi_speed > section_speed:
         ret.vehicleNaviSpeed = float(navi_speed)
 
     # Preserve spot deceleration for start, intermediate, and end cameras so cameras are passed
-    # at limit * safety_factor while allowing flexible speed inside the section.
+    # at the camera target while allowing flexible speed inside the section.
     ret_speed_limit = float(getattr(ret, "speedLimit", 0.0))
     other_camera_active = (ret_speed_limit > 0 and abs(ret_speed_limit - section_speed) >= 1.0 and
                            ret.speedLimitDistance > 0.0)

@@ -59,7 +59,7 @@ Record the value currently shown on the device before changing anything.
 <a id="speed-camera"></a>
 ## 1. Speed cameras
 
-The related settings are `AutoNaviSpeedCtrlMode`, `AutoNaviSpeedCtrlEnd`, `AutoNaviRearCameraHoldDistance`, `AutoNaviSpeedDecelRate`, `AutoNaviSpeedSafetyFactor`, `AutoNaviCountDownMode`, `VehicleNaviCanControl`, `VehicleNaviSchoolZoneControl`, `VehicleNaviDecelCancel`(`VehicleNaviDecelCancelBox`, `VehicleNaviDecelCancelMobileZone`, `VehicleNaviDecelCancelBump`, `VehicleNaviDecelCancelUnknown`, `VehicleNaviDecelCancelEarlyWarning`), `VehicleNaviSectionAvgControl`, `VehicleSpeedCameraControlMode`, and `VehicleSpeedCameraDistanceTime`.
+The related settings are `AutoNaviSpeedCtrlMode`, `AutoNaviSpeedCtrlEnd`, `AutoNaviRearCameraHoldDistance`, `AutoNaviSpeedDecelRate`, `AutoNaviSpeedSafetyFactor`, `AutoNaviSpeedLimitOffset`, `AutoNaviCountDownMode`, `VehicleNaviCanControl`, `VehicleNaviSchoolZoneControl`, `VehicleNaviDecelCancel`(`VehicleNaviDecelCancelBox`, `VehicleNaviDecelCancelMobileZone`, `VehicleNaviDecelCancelBump`, `VehicleNaviDecelCancelUnknown`, `VehicleNaviDecelCancelEarlyWarning`), `VehicleNaviSectionAvgControl`, `VehicleSpeedCameraControlMode`, and `VehicleSpeedCameraDistanceTime`.
 
 ### `AutoNaviSpeedCtrlMode`
 
@@ -129,7 +129,7 @@ Per-kind toggles (in the setting's detail screen, on by default so turning on th
 
 ### `VehicleNaviSectionAvgControl`
 
-When enabled, the section limit multiplied by `AutoNaviSpeedSafetyFactor` is the target average speed. The controller converts between vehicle and cluster speed using the measured speed ratio. Time gained by driving below the target can automatically be used up to the cruise set speed. The section cap applies again when the time runs out, and leaving the section resets the calculation.
+When enabled, the section limit multiplied by `AutoNaviSpeedSafetyFactor` (or the camera target from `AutoNaviSpeedLimitOffset` when that is 0 or more) is the target average speed. The controller converts between vehicle and cluster speed using the measured speed ratio. Time gained by driving below the target can automatically be used up to the cruise set speed. The section cap applies again when the time runs out, and leaving the section resets the calculation.
 
 Cruise and accelerator inputs retain their normal behavior. Normal point-camera deceleration also applies at the start, at an intermediate camera and near the end of a confirmed section.
 
@@ -176,6 +176,23 @@ External disconnection, off-route status, a new navigation session, a traveled-d
 
 This does not guarantee speedometer error or any legal tolerance. A wrong input limit produces a wrong target.
 
+### `AutoNaviSpeedLimitOffset`
+
+Sets the camera target a fixed amount above the limit instead of a percentage. The default `-1` is off and keeps `AutoNaviSpeedSafetyFactor` above. At `0` or more, this replaces the factor:
+
+    camera target = received limit + offset
+
+Below a 50 km/h limit, the offset adds at most 10% of the limit however large it is set: at most 33 km/h for a 30 km/h limit and 44 km/h for 40 km/h.
+
+| Value | Limit 30 km/h | Limit 50 km/h | Limit 100 km/h |
+|---:|---:|---:|---:|
+| `-1` (105% factor) | 31.5 km/h | 52.5 km/h | 105 km/h |
+| `0` | 30 km/h | 50 km/h | 100 km/h |
+| `5` | 33 km/h | 55 km/h | 105 km/h |
+| `10` | 33 km/h | 60 km/h | 110 km/h |
+
+The range is -1–20 km/h. It applies to speed and section cameras from stock and external navigation. It does not change the 30 km/h school-zone cap or the speed-bump target, and it is separate from `AutoRoadSpeedLimitOffset` for road limits.
+
 ### `AutoNaviSpeedCtrlEnd`
 
 This is not time spent decelerating after an event. It creates a distance margin at the target speed:
@@ -214,7 +231,7 @@ If slowing begins too late, lower this value one step. If it begins too early, r
 
 The countdown uses only external-navigation distances while connected, and stock-navigation distances otherwise. Changing the connection state resets the previous countdown. It estimates seconds from distance and current speed and does not alter the deceleration calculation.
 
-Recommended tuning order: validate event data, set the target with `SafetyFactor`, set the completion position with `CtrlEnd`, and finally tune the approach curve with `DecelRate`.
+Recommended tuning order: validate event data, set the target with `SafetyFactor` or `AutoNaviSpeedLimitOffset`, set the completion position with `CtrlEnd`, and finally tune the approach curve with `DecelRate`.
 
 <a id="road-speed-limit"></a>
 ## 2. Road speed limit
@@ -248,14 +265,18 @@ All of these must be true: automatic increase is not paused; a lead is within ab
 
 | Value | Behavior when the road limit changes |
 |---:|---|
-| `-1` | Immediately synchronize to the new road target on either increase or decrease |
+| `-1` | Synchronize to the new road target: immediately on an increase, gradually on a decrease |
 | `0` | Keep the existing set speed |
 | `1–99` | On a decrease only, move to a weighted value between current set speed and new limit |
 | `100` | On a decrease, move directly to the new limit |
 
 At 50%, a current set speed of 100 and new limit of 60 produces 80 km/h. This 1–100 branch uses the raw road limit, not the offset or safety factor.
 
-For `-1`, a non-negative offset selects limit + offset; a negative offset selects limit × camera safety factor. Immediate synchronization is especially sensitive to incorrect road-limit input.
+While cruise is active, a lower target is not applied at once. The set speed falls from the current speed at about 0.6 m/s² (1 km/h per 0.5 s). A set-speed change by button or accelerator, or a rising limit, stops it.
+
+The gasoline Casper also uses the road limit its stock navigation reports between cameras. A set speed lowered by the 1–100 branch returns to the driver's own speed once the limit is back at its earlier value or higher. While no limit is received, a remembered limit does not raise the set speed.
+
+For `-1`, a non-negative offset selects limit + offset; a negative offset selects limit × camera safety factor. This synchronization is especially sensitive to incorrect road-limit input.
 
 <a id="speed-bump"></a>
 ## 3. Speed bumps

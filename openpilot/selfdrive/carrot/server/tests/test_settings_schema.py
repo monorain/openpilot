@@ -151,6 +151,16 @@ def test_rear_camera_hold_uses_meter_values_and_persistent_default(settings, par
   assert hold["name"] in cameras["params"]
 
 
+def test_camera_limit_offset_is_off_by_default_and_next_to_the_factor(settings, params):
+  offset = next(p for p in params if p["name"] == "AutoNaviSpeedLimitOffset")
+  assert (offset["min"], offset["max"], offset["default"], offset["unit_sentinels"]) == (-1, 20, -1, [-1])
+  assert '{"AutoNaviSpeedLimitOffset", {PERSISTENT, INT, "-1"}}' in PARAMS_KEYS_PATH.read_text(encoding="utf-8")
+  driving = next(category for category in settings["menu"] if category["id"] == "DRIVING")
+  speed = next(group for group in driving["groups"] if group["id"] == "SPEED")
+  cameras = next(group for group in speed["groups"] if group["id"] == "SPEED_CAMERA")["params"]
+  assert cameras.index("AutoNaviSpeedLimitOffset") == cameras.index("AutoNaviSpeedSafetyFactor") + 1
+
+
 def test_onnx_vision_toggle_uses_existing_runtime_flag_and_first_steering_section(settings, params):
   by_name = {p["name"]: p for p in params}
   vision = by_name["ShareData"]

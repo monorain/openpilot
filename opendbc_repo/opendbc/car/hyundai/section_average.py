@@ -20,6 +20,27 @@ MAX_ALLOWANCE_KPH = 250.0
 DISTANCE_SCALE = 1.015  # retained for external callers/tests
 
 
+# Below this limit (km/h) a camera offset adds at most 10% of the limit.
+CAMERA_OFFSET_FULL_LIMIT_KPH = 50.0
+CAMERA_OFFSET_LOW_LIMIT_RATIO = 0.1
+
+
+def camera_offset_target_kph(limit_kph, offset_kph):
+  """Camera target speed for a limit and AutoNaviSpeedLimitOffset (0 or more)."""
+  if limit_kph < CAMERA_OFFSET_FULL_LIMIT_KPH:
+    offset_kph = min(offset_kph, limit_kph * CAMERA_OFFSET_LOW_LIMIT_RATIO)
+  return limit_kph + offset_kph
+
+
+def camera_offset_limit_kph(target_kph, offset_kph):
+  """Highest limit whose camera target does not exceed target_kph (inverse of camera_offset_target_kph)."""
+  limit_kph = target_kph - offset_kph
+  if limit_kph >= CAMERA_OFFSET_FULL_LIMIT_KPH:
+    return limit_kph
+  # The target jumps at 50 km/h when the offset is above 5, so stay just below it there.
+  return min(max(limit_kph, target_kph / (1 + CAMERA_OFFSET_LOW_LIMIT_RATIO)), CAMERA_OFFSET_FULL_LIMIT_KPH - 0.01)
+
+
 class SectionAverage:
   def __init__(self):
     self.reset()
