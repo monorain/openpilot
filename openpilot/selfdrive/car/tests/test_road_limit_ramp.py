@@ -1,3 +1,5 @@
+from types import SimpleNamespace
+
 import pytest
 
 from openpilot.common.constants import CV
@@ -189,3 +191,108 @@ def test_restore_is_forgotten(event):
     helper.enabled_last = True
   change_limit(helper, 80, reported=event != "limit not reported")
   assert run(helper, speed, 100)[-1] == speed
+
+
+def feed(helper, speed, limit, sign, live=False, frames=3000, stock=True, limit_in_use=None):
+  # What update_v_cruise does each cycle: the car's report, the limit carrot_serv passed on, then the set speed.
+  CS = SimpleNamespace(speedLimit=limit if stock else 0, speedLimitFromSign=sign and stock)
+  helper._road_limit_live = live
+  helper.nRoadLimitSpeed = limit if limit_in_use is None else limit_in_use
+  for _ in range(frames):
+    helper._update_limit_source(CS)
+    helper._speed_up_limit = helper._live_road_limit(CS)
+    speed = helper._auto_speed_up(speed)
+    helper.v_ego_kph_set = min(helper.v_ego_kph_set, speed)
+  return speed
+
+
+def make_sign(set_kph, limit=60, adjust=-.01, offset=15):
+  helper = make_casper(limit, True)
+  helper.autoRoadSpeedAdjust, helper.autoRoadSpeedLimitOffset, helper.v_ego_kph_set = adjust, offset, set_kph
+  return helper
+
+
+@pytest.mark.parametrize("adjust, lowered", [(-.01, 65), (.5, 62.5), (1., 50)])
+def test_sign_lowers_gradually_like_navigation(adjust, lowered):
+  helper = make_sign(75, adjust=adjust)
+  assert feed(helper, 75, 50, sign=True, frames=1) == 75
+  assert feed(helper, 75, 50, sign=True) == pytest.approx(lowered)
+
+
+@pytest.mark.parametrize("adjust", [-.01, .5, 1.])
+@pytest.mark.parametrize("lead", [0, 90])
+def test_sign_never_raises_the_drivers_speed(adjust, lead):
+  helper = make_sign(55, limit=30, adjust=adjust)
+  helper.v_lead_kph, helper.d_rel = lead, 30
+  speed = 55
+  for sign_kph in (50, 80, 110, 80):
+    speed = feed(helper, speed, sign_kph, sign=True, frames=300)
+    assert speed == 55
+    speed = feed(helper, speed, sign_kph, sign=True, frames=300, stock=False)  # the camera dropped it, the limit is remembered
+    assert speed == 55
+  assert helper._v_cruise_kph_at_brake <= 55
+
+
+@pytest.mark.parametrize("adjust", [-.01, .5, 1.])
+def test_higher_sign_gives_back_only_what_signs_took(adjust):
+  helper = make_sign(75, adjust=adjust)
+  speed = feed(helper, 75, 40, sign=True)
+  lowered = speed
+  assert speed < 75
+  assert feed(helper, speed, 50, sign=True) == lowered   # still below the earlier limit
+  assert feed(helper, speed, 110, sign=True) == 75
+
+
+def test_button_after_a_sign_is_final():
+  helper = make_sign(75)
+  assert feed(helper, 75, 40, sign=True) == 55
+  assert feed(helper, 70, 40, sign=True) == 70   # RES up to 70
+  assert feed(helper, 70, 80, sign=True) == 70
+
+
+def test_navigation_after_a_sign_works_as_before():
+  helper = make_sign(75)
+  speed = feed(helper, 75, 50, sign=True)
+  # The car already reports the navigation's 80 while carrot_serv still passes on the sign's 50, then catches up.
+  assert feed(helper, speed, 80, sign=False, frames=5, limit_in_use=50) == 65
+  assert feed(helper, speed, 80, sign=False) == 95
+  # Same delay the other way: the sign is reported first, the limit in use is still the navigation's.
+  assert feed(helper, 95, 50, sign=True, frames=5, limit_in_use=80) == 95
+  assert feed(helper, 95, 50, sign=True) == 65
+
+
+@pytest.mark.parametrize("set_kph", [62, 75])  # below limit + offset by the driver's choice, and at it
+def test_same_navigation_limit_after_a_sign_changes_nothing(set_kph):
+  helper = make_sign(set_kph)
+  speed = feed(helper, set_kph, 50, sign=True)
+  assert speed == min(set_kph, 65)
+  assert feed(helper, speed, 60, sign=False) == set_kph
+
+
+def test_navigation_confirming_a_higher_sign_raises_as_before():
+  helper = make_sign(55, limit=40)
+  assert feed(helper, 55, 60, sign=True) == 55
+  assert feed(helper, 55, 60, sign=False) == 75
+
+
+@pytest.mark.parametrize("driver_kph", [50, 90])
+def test_navigation_confirming_a_sign_keeps_the_drivers_choice(driver_kph):
+  helper = make_sign(75, limit=80)
+  assert feed(helper, 75, 60, sign=True) == 75
+  assert feed(helper, driver_kph, 60, sign=True) == driver_kph
+  assert feed(helper, driver_kph, 60, sign=False) == driver_kph
+
+
+def test_delay_between_two_signs_raises_nothing():
+  helper = make_sign(45, limit=30)
+  assert feed(helper, 45, 50, sign=True) == 45
+  assert feed(helper, 45, 60, sign=True, frames=5, limit_in_use=50) == 45  # the next sign is reported, not yet passed on
+  assert feed(helper, 45, 60, sign=True) == 45
+  assert feed(helper, 45, 0, sign=False, limit_in_use=60) == 45
+  assert feed(helper, 45, 60, sign=False) == 75
+
+
+def test_navigation_app_limit_is_not_mistaken_for_a_sign():
+  helper = make_sign(75)
+  speed = feed(helper, 75, 50, sign=True)
+  assert feed(helper, speed, 80, sign=False, stock=False, live=True) == 95

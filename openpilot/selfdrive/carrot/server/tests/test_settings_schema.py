@@ -161,6 +161,16 @@ def test_camera_limit_offset_is_off_by_default_and_next_to_the_factor(settings, 
   assert cameras.index("AutoNaviSpeedLimitOffset") == cameras.index("AutoNaviSpeedSafetyFactor") + 1
 
 
+def test_road_sign_limit_is_a_toggle_next_to_the_road_limit(settings, params):
+  sign = next(p for p in params if p["name"] == "RoadSignSpeedLimit")
+  assert (sign["control"], sign["min"], sign["max"], sign["default"]) == ("toggle", 0, 1, 1)
+  assert '{"RoadSignSpeedLimit", {PERSISTENT, BOOL, "1"}}' in PARAMS_KEYS_PATH.read_text(encoding="utf-8")
+  driving = next(category for category in settings["menu"] if category["id"] == "DRIVING")
+  speed = next(group for group in driving["groups"] if group["id"] == "SPEED")
+  limits = next(group for group in speed["groups"] if group["id"] == "SPEED_LIMIT")
+  assert sign["name"] in limits["params"]
+
+
 def test_onnx_vision_toggle_uses_existing_runtime_flag_and_first_steering_section(settings, params):
   by_name = {p["name"]: p for p in params}
   vision = by_name["ShareData"]

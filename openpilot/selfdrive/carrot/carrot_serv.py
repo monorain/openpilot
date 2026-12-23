@@ -2003,7 +2003,10 @@ class CarrotServ:
       # after it disconnects rather than reviving an earlier Waze connection.
       self.active_kisa_count = 0
     navigation_source_changed = self._update_navigation_source()
-    if not self.external_navigation_active and CS is not None and CS.speedLimit > 0:
+    # A limit the stock camera read from a road sign only fills in: any navigation app or KISA limit wins.
+    sign_ignored = getattr(CS, "speedLimitFromSign", False) and (
+      self.active_count > 0 or self.active_kisa_count > 0 or getattr(self, "mapbox_nav_active", False))
+    if not self.external_navigation_active and CS is not None and CS.speedLimit > 0 and not sign_ignored:
       self.nRoadLimitSpeed = CS.speedLimit
     road_speed_limit_changed = self.nRoadLimitSpeed != self.nRoadLimitSpeed_last
     self.nRoadLimitSpeed_last = self.nRoadLimitSpeed

@@ -261,7 +261,7 @@ Kia PV5는 순정 내비의 같은 단속 상태·제한속도가 계속 수신�
 <a id="road-speed-limit"></a>
 ## 2. 도로 제한속도
 
-관련 설정은 `AutoRoadSpeedLimitOffset`, `AutoRoadSpeedAdjust`, `AutoSpeedUptoRoadSpeedLimit`입니다. 카메라 이벤트 감속과 달리 도로의 현재 제한속도를 크루즈 설정속도 또는 최종 속도 후보에 반영합니다.
+관련 설정은 `AutoRoadSpeedLimitOffset`, `AutoRoadSpeedAdjust`, `AutoSpeedUptoRoadSpeedLimit`, `RoadSignSpeedLimit`입니다. 카메라 이벤트 감속과 달리 도로의 현재 제한속도를 크루즈 설정속도 또는 최종 속도 후보에 반영합니다.
 
 ### `AutoRoadSpeedLimitOffset`
 
@@ -314,6 +314,17 @@ Kia PV5는 순정 내비의 같은 단속 상태·제한속도가 계속 수신�
 
 - `AutoRoadSpeedLimitOffset >= 0`: 제한속도 + 오프셋
 - `AutoRoadSpeedLimitOffset < 0`: 제한속도 × 카메라 안전비율
+
+### `RoadSignSpeedLimit`
+
+가솔린 캐스퍼 전용이며 기본값은 켜짐입니다. 순정 내비가 제한속도를 보내지 않는 도로에서, 순정 전방 카메라가 읽은 표지판 제한속도를 도로 제한속도로 사용합니다. 설정속도에 반영하는 방법은 `AutoRoadSpeedAdjust`를 따르므로, 그 값이 `0`이거나 `AutoSpeedUptoRoadSpeedLimit`이 `0`이면 설정속도는 바뀌지 않습니다.
+
+- 순정 내비·외부 내비의 제한속도가 있으면 항상 내비를 우선합니다.
+- 같은 값이 100m 이상 유지된 표지판만 사용합니다. 30~120km/h의 10 단위 값만 받으며, 보조 표지가 함께 인식된 값은 사용하지 않습니다.
+- 표지판 값으로 설정속도가 자동으로 오르지는 않습니다. 더 높은 표지판이 나오면 표지판 때문에 낮아지기 전의 설정속도까지만 돌아오며, 버튼이나 가속페달로 설정속도를 바꾸면 돌아오지 않습니다.
+- 카메라 단속 감속은 시작하지 않습니다.
+
+카메라는 옆 도로의 표지판을 읽거나 표지판을 놓칠 수 있습니다. 표시된 값보다 실제 도로의 제한속도를 우선하세요.
 
 ### 세 설정을 함께 보는 예
 

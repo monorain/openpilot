@@ -332,6 +332,7 @@ struct CarState {
   parallaxAutoState @149 :UInt8; # 0 idle, 1 section, 2 off, 3 crossing, 4 curve, 5 stopped lead, 6 ready. Does not engage cruise.
   vehicleNaviMobileZoneSpeed @150 :Float32; # limit of the stock-navigation mobile enforcement zone being approached, kph (0 none)
   vehicleNaviMobileZoneDistance @151 :Float32; # distance to that zone, m; held at 1 just past it
+  speedLimitFromSign @152 :Bool; # speedLimit was read from a road sign by the stock camera: it may lower the set speed, never raise it
 
   struct VehicleNaviExitPoint {
     source @0 :UInt8; # 1 stub (0x09A/0x4B5 branch point), 2 taper (0x094 ptype 16 lane zone start)

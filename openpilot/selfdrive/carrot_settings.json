@@ -313,7 +313,8 @@
               "params": [
                 "AutoRoadSpeedLimitOffset",
                 "AutoRoadSpeedAdjust",
-                "AutoSpeedUptoRoadSpeedLimit"
+                "AutoSpeedUptoRoadSpeedLimit",
+                "RoadSignSpeedLimit"
               ]
             },
             {
@@ -4853,6 +4854,24 @@
       "unit_sentinels": [
         -1
       ]
+    },
+    {
+      "group": "감속제어",
+      "name": "RoadSignSpeedLimit",
+      "title": "표지판 제한속도 사용",
+      "descr": "순정 내비에 제한속도가 없을 때 순정 카메라가 읽은 표지판 제한속도를 도로 제한속도로 사용함.\n설정속도를 낮추는 데만 사용함.\n가솔린 캐스퍼 전용.",
+      "related": ["AutoRoadSpeedAdjust", "AutoRoadSpeedLimitOffset"],
+      "egroup": "SPEED",
+      "etitle": "Use Road Sign Speed Limit",
+      "edescr": "When stock navigation has no limit, use the sign limit read by the stock camera as the road limit.\nIt only lowers the set speed.\nGasoline Casper only.",
+      "cgroup": "速度控制",
+      "ctitle": "使用路牌限速",
+      "cdescr": "原车导航没有限速信息时，使用原车摄像头识别的路牌限速作为道路限速。\n仅用于降低设定车速。\n仅限汽油版 Casper。",
+      "min": 0,
+      "max": 1,
+      "default": 1,
+      "unit": 1,
+      "control": "toggle"
     },
     {
       "group": "화면",

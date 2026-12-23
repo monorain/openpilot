@@ -235,3 +235,19 @@ def test_stock_mobile_zone_slows_only_in_mode_three_and_yields_to_a_lower_camera
   assert update().desiredSpeed == 50
   CS.speedLimit = CS.speedLimitDistance = CS.vehicleNaviMobileZoneSpeed = CS.vehicleNaviMobileZoneDistance = 0
   assert update().desiredSpeed == 200
+
+
+@pytest.mark.parametrize("source", ["none", "app", "kisa", "mapbox"])
+def test_sign_limit_only_fills_in_for_navigation(navigation_update, source):
+  serv, CS, update = navigation_update
+  assert update().nRoadLimitSpeed == 30
+  serv.active_count = 80 if source == "app" else 0
+  serv.active_kisa_count = 80 if source == "kisa" else 0
+  serv.mapbox_nav_active = source == "mapbox"
+  CS.speedLimit, CS.speedLimitFromSign = 50, True
+  result = update()
+  assert result.nRoadLimitSpeed == (50 if source == "none" else 30)
+  assert result.desiredSpeed == 200  # a sign is not a camera
+  if source == "none":
+    CS.speedLimit, CS.speedLimitFromSign = 80, False
+    assert update().nRoadLimitSpeed == 80

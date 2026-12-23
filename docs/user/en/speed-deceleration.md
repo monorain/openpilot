@@ -286,6 +286,17 @@ The gasoline Casper also uses the road limit its stock navigation reports betwee
 
 For `-1`, a non-negative offset selects limit + offset; a negative offset selects limit × camera safety factor. This synchronization is especially sensitive to incorrect road-limit input.
 
+### `RoadSignSpeedLimit`
+
+Gasoline Casper only; on by default. On roads where the stock navigation sends no limit, the speed limit sign read by the stock front camera is used as the road limit. `AutoRoadSpeedAdjust` decides how it changes the set speed, so nothing changes while that setting or `AutoSpeedUptoRoadSpeedLimit` is `0`.
+
+- A limit from the stock or an external navigation always wins.
+- A sign counts only after the same value has lasted 100 m. Only multiples of 10 from 30 to 120 km/h are accepted, and a sign read together with an extra plate is ignored.
+- A sign never raises the set speed by itself. A higher sign gives back at most the set speed from before signs lowered it, and not after you change the set speed by button or accelerator.
+- It never starts speed-camera slowing.
+
+The camera can read a sign on a side road or miss one. Follow the actual road limit, not the displayed value.
+
 <a id="speed-bump"></a>
 ## 3. Speed bumps
 
