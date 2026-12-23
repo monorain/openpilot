@@ -170,6 +170,17 @@ def create_lfahda_mfc(packer, CC, blinking_signal):
   }
   return packer.make_can_msg("LFAHDA_MFC", 0, values)
 
+def use_casper_decel_stop(CS, enabled, stopping, acc_mode, accel):
+  # Vehicle trial, based on ajouatom/openpilot#520: with StopReq=1 and a constant
+  # negative aReq, a gasoline Casper's ESC dropped DCEnable about 1-2 s after
+  # standstill and the car crept, in both ordinary stops and engaged soft hold.
+  # Hold those stops with the negative aReq alone. gasPressed arrives a frame before
+  # the override, so it must not end the rule: that would pulse StopReq 0->1->0 just
+  # as the driver departs. The driver's brake, override, soft hold waiting on the
+  # brake and every other platform keep the existing StopReq.
+  return bool(CS.CP.carFingerprint == CAR.HYUNDAI_CASPER and enabled and stopping and
+              acc_mode == 1 and accel < 0 and not CS.out.brakePressed)
+
 def create_acc_commands_scc(packer, enabled, accel, jerk, idx, hud_control, set_speed, stopping, long_override, suppress_casper_ev_fca, CS, soft_hold_mode):
   from opendbc.car.hyundai.carcontroller import HyundaiJerk
   cruise_available = CS.out.cruiseState.available
@@ -225,7 +236,7 @@ def create_acc_commands_scc(packer, enabled, accel, jerk, idx, hud_control, set_
   if CS.scc12 is not None:
     values = copy.copy(CS.scc12)
     values["ACCMode"] = scc12_acc_mode #2 if enabled and long_override else 1 if long_enabled else 0
-    values["StopReq"] = stop_req
+    values["StopReq"] = 0 if use_casper_decel_stop(CS, enabled, stopping, scc12_acc_mode, accel) else stop_req
     values["aReqRaw"] = accel
     values["aReqValue"] = accel
     values["ACCFailInfo"] = 0
