@@ -213,3 +213,25 @@ def test_connected_external_camera_wins_over_closer_stock_bump(navigation_update
   assert (result.desiredSource, result.desiredSpeed) == ("cam", 60)
   assert result.xSpdCountDown == 2
   assert result.nRoadLimitSpeed == 30
+
+
+def test_stock_mobile_zone_slows_only_in_mode_three_and_yields_to_a_lower_camera(navigation_update):
+  serv, CS, update = navigation_update
+  serv.update_params = lambda: None
+  serv.autoNaviSpeedCtrlEnd, serv.autoNaviSpeedDecelRate = 8., 1.2
+  CS.vehicleNaviMobileZoneSpeed, CS.vehicleNaviMobileZoneDistance = 60, 300
+  serv.autoNaviSpeedCtrlMode = 2
+  result = update()
+  assert (result.desiredSource, result.desiredSpeed) == ("road", 200)
+  serv.autoNaviSpeedCtrlMode = 3
+  result = update()
+  expected = math.sqrt((60 / 3.6)**2 + 2 * 1.2 * (300 - 60 / 3.6 * 8)) * 3.6
+  assert (result.desiredSource, result.desiredSpeed) == ("hda", int(expected))
+  CS.vehicleNaviMobileZoneDistance = 1
+  result = update()
+  assert (result.desiredSource, result.desiredSpeed) == ("hda", 60)
+  assert serv.nRoadLimitSpeed != 60  # the zone limit is not a road limit
+  CS.speedLimit, CS.speedLimitDistance = 50, 1
+  assert update().desiredSpeed == 50
+  CS.speedLimit = CS.speedLimitDistance = CS.vehicleNaviMobileZoneSpeed = CS.vehicleNaviMobileZoneDistance = 0
+  assert update().desiredSpeed == 200

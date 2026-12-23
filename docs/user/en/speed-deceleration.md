@@ -113,6 +113,14 @@ The current stock warning (0x4A3) carries no camera kind. The kind of the previe
 
 A warning that also carries a fixed, signal, or rear camera always decelerates, even inside a mobile zone.
 
+The **gasoline Casper** receives the stock previews on CAN `0x40C`. A mobile zone raises no stock warning of its own there, so the limit and distance of the preview are used directly.
+
+- It decelerates only when `AutoNaviSpeedCtrlMode` is `3` and `VehicleSpeedCameraControlMode` is not `0`. `VehicleNaviCanControl` is not needed.
+- Slowing starts `limit × VehicleSpeedCameraDistanceTime` before the enforcement point and ends about 30 m past it. The length of the zone is not received.
+- Fixed and signal cameras still decelerate only while the stock warning is on; a preview with the same limit replaces the virtual distance with the real one.
+- When the navigation sends the road ahead again after a turn or a new route, all earlier previews are dropped. Until then the car can slow down for enforcement on another road.
+- The cancel request (`VehicleNaviDecelCancel`) and speed-bump previews are not supported.
+
 ### `VehicleNaviDecelCancel` (deceleration cancel request)
 
 When enabled, while engaged and one of the kinds enabled in its details is decelerating, one press of cruise `+` or a gas tap (accelerator pressed for under 0.4 s) cancels that deceleration. The input does not raise the set speed (neither `+1` nor the gas-tap `+10`), and the cancel applies to that one camera or bump; the next one decelerates again. While disengaged, below about 18 km/h, or when that kind is not actually decelerating, `+` and the gas tap keep their normal resume/engage/set-speed roles. Fixed, signal and rear cameras, warnings without a preview and section enforcement cannot be cancelled. Off by default.

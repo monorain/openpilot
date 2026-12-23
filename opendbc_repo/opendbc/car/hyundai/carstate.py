@@ -9,6 +9,7 @@ from opendbc.car import Bus, create_button_events, structs, DT_CTRL
 from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.carlog import carlog
 from opendbc.car.hyundai.hyundaicanfd import CanBus
+from opendbc.car.hyundai.casper_navi import NAVI_PREVIEW_MSG, NAVI_SEGMENT_MSG, CasperNaviPreview
 from opendbc.car.hyundai.casper_scc import CasperSccMonitor
 from opendbc.car.hyundai.navi_speedcam import SpeedcamPolicy
 from opendbc.car.hyundai.navi_turn import NaviTurn
@@ -302,7 +303,8 @@ NUMERIC_TO_TZ = {
 }
 
 class CarState(CarStateBase):
-  speedcamLimitOffset = -1  # class default for test helpers built with __new__
+  speedcamLimitOffset = -1  # class defaults for test helpers built with __new__
+  casper_navi = None
 
   def __init__(self, CP):
     super().__init__(CP)
@@ -500,6 +502,7 @@ class CarState(CarStateBase):
 
     self.totalDistance = 0.0
     self.speedLimitDistance = 0
+    self.casper_navi = CasperNaviPreview() if CP.carFingerprint == CAR.HYUNDAI_CASPER else None
     distance_time_tenths = self.op_params.get_int("VehicleSpeedCameraDistanceTime")
     self.vehicleSpeedCameraDistanceTime = self._vehicle_speed_camera_distance_time(distance_time_tenths)
     self.vehicleNaviCanControl = self._vehicle_navi_can_control_mode(self.op_params.get_int("VehicleNaviCanControl"))
@@ -1054,7 +1057,13 @@ class CarState(CarStateBase):
       ret.speedLimitDistance = 0
       speed_limit_cam = False
 
+    if self.casper_navi is not None:
+      self.casper_navi.update(cp, self.totalDistance)
     self.update_speed_limit(ret, speed_limit_cam)
+    if self.casper_navi is not None:
+      # Mobile zones raise no Navi_HU warning. carrot_serv applies them when AutoNaviSpeedCtrlMode is 3.
+      ret.vehicleNaviMobileZoneSpeed, ret.vehicleNaviMobileZoneDistance = self.casper_navi.mobile_zone(
+        self.totalDistance, self.vehicleSpeedCameraDistanceTime)
 
     if prev_main_buttons == 0 and self.main_buttons[-1] != 0:
       self.main_enabled = not self.main_enabled
@@ -3426,11 +3435,17 @@ class CarState(CarStateBase):
     elif ret.speedLimit > 0 and speed_limit_cam:
       if distance_time_changed or self.speedLimitDistance <= self.totalDistance:
         self.speedLimitDistance = self.totalDistance + ret.speedLimit * self.vehicleSpeedCameraDistanceTime
+      if self.casper_navi is not None:
+        target = self.casper_navi.warning_target(ret.speedLimit, self.totalDistance, self.speedLimitDistance > self.totalDistance + 1)
+        if target is not None:
+          self.speedLimitDistance = target
       self.speedLimitDistance = max(self.totalDistance + 1, self.speedLimitDistance)
       ret.speedLimitDistance = self.speedLimitDistance - self.totalDistance
     else:
       self.speedLimitDistance = self.totalDistance
       ret.speedLimitDistance = 0.0
+      if self.casper_navi is not None:
+        self.casper_navi.warning_target(0, self.totalDistance, False)
 
   def _update_aprk(self, cp, cp_alt):
     if not self.aprk_watch:
@@ -3881,10 +3896,13 @@ class CarState(CarStateBase):
     if CP.flags & HyundaiFlags.CANFD:
       return self.get_can_parsers_canfd(CP)
 
+    optional = [("EMS21", math.nan)]
+    if CP.carFingerprint == CAR.HYUNDAI_CASPER:
+      optional += [(NAVI_SEGMENT_MSG, math.nan), (NAVI_PREVIEW_MSG, math.nan)]
     parsers = {
       # EMS21 carries SCR_UREA_LEVEL on diesel platforms. NaN frequency makes
       # it optional, so gasoline/EV platforms do not fail CAN validity.
-      Bus.pt: register_vehicle_gps(CANParser(DBC[CP.carFingerprint][Bus.pt], [("EMS21", math.nan)], 0)),
+      Bus.pt: register_vehicle_gps(CANParser(DBC[CP.carFingerprint][Bus.pt], optional, 0)),
       Bus.cam: CANParser(DBC[CP.carFingerprint][Bus.pt], [], 2),
     }
     pedal_interceptor_params = get_pedal_interceptor_params(CP)

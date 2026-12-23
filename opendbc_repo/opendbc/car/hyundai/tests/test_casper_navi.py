@@ -1,0 +1,155 @@
+from types import SimpleNamespace
+
+import pytest
+
+from opendbc.can import CANPacker
+from opendbc.car import Bus
+from opendbc.car.hyundai import carstate, hyundaicanfd, interface
+from opendbc.car.hyundai.casper_navi import CasperNaviPreview
+from opendbc.car.hyundai.interface import CarInterface
+from opendbc.car.hyundai.values import CAR
+
+SEGMENT, PREVIEW, NAVI_HU = 0x40A, 0x40C, 0x544
+# Recorded on the car: road restarts at offset 0, then a fixed camera (60 km/h) 1174 m ahead.
+RESTART = bytes.fromhex("0000000524600000")
+FIXED_60 = bytes.fromhex("d00000009604001c")
+ZONE_50 = bytes.fromhex("b3000000cb070004")  # mobile zone, 50 km/h, 1995 m
+BUMP = bytes.fromhex("060000003600000c")
+LIMIT_CHANGE = bytes.fromhex("d70000000000000c")
+
+
+def profile(kind, speed, offset, counter=0):
+  value = (speed // 5 + 1) << 4 | kind
+  return (value | offset << 32 | 16 << 54 | counter << 59).to_bytes(8, "little")
+
+
+def navi_hu(speed=0, camera=False):
+  return bytes([speed, 0x50, 0xD0, 0x4C if camera else 0x0C, 0, 0, 0, 0])
+
+
+class Car:
+  def __init__(self, monkeypatch, car=CAR.HYUNDAI_CASPER):
+    values = {"HyundaiCameraSCC": 1, "VehicleSpeedCameraDistanceTime": 70}
+    fingerprint = {bus: {} for bus in range(8)}
+    fingerprint[0][NAVI_HU] = 8
+    params = SimpleNamespace(get_int=lambda key: values.get(key, 0), get_bool=lambda key: key == "ControlsReady",
+                             get=lambda key: repr(fingerprint), put_bool=values.__setitem__)
+    for module in (interface, carstate, hyundaicanfd):
+      monkeypatch.setattr(module, "Params", lambda: params)
+    cp = CarInterface.get_params(car, fingerprint, [], False, False, False)
+    self.cs = carstate.CarState(cp)
+    self.parsers = self.cs.get_can_parsers(cp)
+    self.packer = CANPacker("hyundai_kia_generic")
+    self.frame = 0
+    self.step()  # Navi_HU is registered on first use
+
+  def step(self, *messages, move=0.0):
+    self.frame += 1
+    self.cs.totalDistance += move
+    for parser in self.parsers.values():
+      parser.update([(self.frame * 10_000_000, [(a, d, 0) for a, d in messages])])
+    return self.cs.update(self.parsers)
+
+  def drive(self, meters):
+    for _ in range(round(meters * 2)):
+      ret = self.step(move=0.5)
+    return ret
+
+  def send(self, address, data):
+    for _ in range(3):  # the car sends every message three times, 40 ms apart
+      ret = self.step((address, data))
+      for _ in range(3):
+        self.step()
+    return ret
+
+
+def zone(ret):
+  return ret.vehicleNaviMobileZoneSpeed, round(ret.vehicleNaviMobileZoneDistance)
+
+
+def test_recorded_messages_decode_to_the_known_cameras(monkeypatch):
+  car = Car(monkeypatch)
+  for data in (FIXED_60, ZONE_50, BUMP, LIMIT_CHANGE):
+    car.send(PREVIEW, data)
+  assert [(c["kind"], c["speed"], round(c["target"])) for c in car.cs.casper_navi.cameras] == [(0, 60, 1174), (3, 50, 1995)]
+
+
+def test_mobile_zone_starts_at_the_lead_distance_and_ends_behind_it(monkeypatch):
+  car = Car(monkeypatch)
+  assert zone(car.send(PREVIEW, ZONE_50)) == (0, 0)
+  assert zone(car.step(move=1640)) == (0, 0)  # 355 m left, starts at 50 x 7.0
+  assert zone(car.step(move=10)) == (50, 345)
+  assert zone(car.step(move=345)) == (50, 1)
+  assert zone(car.step(move=25)) == (50, 1)
+  ret = car.step(move=10)
+  assert zone(ret) == (0, 0)
+  assert (ret.speedLimit, ret.speedLimitDistance) == (0, 0)  # never reported as a road limit or stock warning
+
+
+def test_new_road_ahead_drops_old_previews_but_not_the_ones_that_follow(monkeypatch):
+  car = Car(monkeypatch)
+  car.send(PREVIEW, ZONE_50)
+  car.step((SEGMENT, RESTART))
+  assert car.cs.casper_navi.cameras == []
+  # As recorded: the last copy of the restart arrives after the first new preview.
+  for message in ((SEGMENT, RESTART), (PREVIEW, FIXED_60), (SEGMENT, RESTART)):
+    for _ in range(3):
+      car.step()
+    car.step(message)
+  assert [c["speed"] for c in car.cs.casper_navi.cameras] == [60]
+  car.send(SEGMENT, bytes.fromhex("2200000521000000"))  # an ordinary segment keeps them
+  assert len(car.cs.casper_navi.cameras) == 1
+
+
+def test_repeated_report_updates_one_camera(monkeypatch):
+  car = Car(monkeypatch)
+  car.send(PREVIEW, profile(3, 60, 1999))
+  car.step(move=1942)
+  car.send(PREVIEW, profile(3, 60, 65, 1))
+  assert [round(c["target"]) for c in car.cs.casper_navi.cameras] == [2007]
+
+
+def test_stock_warning_uses_the_real_distance_and_only_with_the_same_limit(monkeypatch):
+  car = Car(monkeypatch)
+  car.send(PREVIEW, FIXED_60)
+  ret = car.step((NAVI_HU, navi_hu(60, True)), move=730)
+  assert ret.speedLimitDistance == pytest.approx(444)  # estimate would be 420
+  assert car.drive(443.5).speedLimitDistance == 1
+  assert car.drive(20).speedLimitDistance == 1  # held until the stock warning ends
+  assert car.step((NAVI_HU, navi_hu())).speedLimitDistance == 0
+
+  car = Car(monkeypatch)
+  car.send(PREVIEW, FIXED_60)
+  assert car.step((NAVI_HU, navi_hu(50, True)), move=800).speedLimitDistance == pytest.approx(350)
+
+
+def test_warning_is_never_extended_after_the_estimate_ran_out(monkeypatch):
+  car = Car(monkeypatch)
+  car.step((NAVI_HU, navi_hu(50, True)))
+  assert car.drive(400).speedLimitDistance == 1
+  assert car.send(PREVIEW, profile(0, 50, 300)).speedLimitDistance == 1
+
+
+def test_a_mobile_zone_never_replaces_the_distance_of_a_stock_warning(monkeypatch):
+  car = Car(monkeypatch)
+  car.send(PREVIEW, profile(3, 50, 400))
+  assert car.step((NAVI_HU, navi_hu(50, True))).speedLimitDistance == pytest.approx(350)
+
+
+def test_lowest_mobile_limit_wins():
+  preview = CasperNaviPreview()
+  preview.cameras = [{"kind": 3, "speed": 80, "target": 100}, {"kind": 3, "speed": 60, "target": 300}]
+  assert preview.mobile_zone(0, 7) == (60, 300)
+
+
+def test_other_classic_can_cars_are_unchanged(monkeypatch):
+  car = Car(monkeypatch, CAR.HYUNDAI_SONATA)
+  assert zone(car.send(PREVIEW, profile(3, 50, 200))) == (0, 0)
+  assert car.cs.casper_navi is None
+  assert not {SEGMENT, PREVIEW} & car.parsers[Bus.pt].addresses
+
+
+def test_missing_previews_do_not_make_can_invalid(monkeypatch):
+  car = Car(monkeypatch)
+  states = car.parsers[Bus.pt].message_states
+  assert states[SEGMENT].ignore_alive and states[PREVIEW].ignore_alive

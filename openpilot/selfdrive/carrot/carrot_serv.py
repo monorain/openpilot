@@ -570,6 +570,11 @@ class CarrotServ:
             not (CS.schoolZoneActive and self.school_zone_suppressed) and
             not (self.vehicleSpeedCameraControlMode == 3 and CS.gasPressed))
 
+  def _vehicle_mobile_zone_enabled(self, CS):
+    return (not self.external_navigation_active and self.autoNaviSpeedCtrlMode >= 3 and self.vehicleSpeedCameraControlMode > 0 and
+            getattr(CS, "vehicleNaviMobileZoneSpeed", 0) > 0 and getattr(CS, "vehicleNaviMobileZoneDistance", 0) > 0 and
+            not (self.vehicleSpeedCameraControlMode == 3 and CS.gasPressed))
+
   def _camera_target_speed(self, limit_kph):
     # Speed and section cameras: limit + offset (at most 10% below 50 km/h), or limit x safety factor at -1 (off).
     if self.autoNaviSpeedLimitOffset >= 0:
@@ -2071,6 +2076,10 @@ class CarrotServ:
                                                           self.autoNaviSpeedCtrlEnd,
                                                           self.autoNaviSpeedDecelRate)
       #self.active_carrot = 6
+    if CS is not None and self._vehicle_mobile_zone_enabled(CS):
+      vehicle_camera_speed = min(vehicle_camera_speed, self.calculate_current_speed(
+        CS.vehicleNaviMobileZoneDistance, self._camera_target_speed(CS.vehicleNaviMobileZoneSpeed),
+        self.autoNaviSpeedCtrlEnd, self.autoNaviSpeedDecelRate))
 
     if vehicle_bump_active:
       vehicle_bump_speed = self.calculate_current_speed(vehicle_bump_dist,

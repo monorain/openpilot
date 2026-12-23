@@ -48,6 +48,25 @@ def _car_state(*, gas=False, brake=False, speed_limit=50, distance=300, v_ego=20
   )
 
 
+def test_mobile_zone_needs_mode_three_and_vehicle_camera_control():
+  zone = _car_state(speed_limit=0, distance=0)
+  zone.vehicleNaviMobileZoneSpeed, zone.vehicleNaviMobileZoneDistance = 60, 300
+  for ctrl_mode, camera_mode, external, gas, expected in (
+      (3, 1, False, False, True), (3, 1, False, True, True), (3, 2, False, False, True), (3, 3, False, False, True),
+      (3, 3, False, True, False), (2, 1, False, False, False), (0, 1, False, False, False), (3, 0, False, False, False),
+      (3, 1, True, False, False)):
+    serv = _serv(camera_mode)
+    serv.autoNaviSpeedCtrlMode = ctrl_mode
+    serv.external_navigation_active = external
+    zone.gasPressed = gas
+    assert serv._vehicle_mobile_zone_enabled(zone) is expected
+  serv = _serv(1)
+  serv.autoNaviSpeedCtrlMode = 3
+  assert not serv._vehicle_mobile_zone_enabled(_car_state())  # cars without the fields
+  zone.vehicleNaviMobileZoneSpeed = 0
+  assert not serv._vehicle_mobile_zone_enabled(zone)
+
+
 def test_route_gas_override_releases_before_next_turn_target():
   serv = _serv(2)
   serv.source_last = "route"
