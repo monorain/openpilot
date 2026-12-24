@@ -1,0 +1,181 @@
+"""Gasoline Casper restart trial. Checks decisions and CAN output only, not the ESC response."""
+from types import SimpleNamespace as NS
+
+import pytest
+
+from opendbc.can import CANParser
+from opendbc.car import Bus, structs
+from opendbc.car.hyundai import carcontroller
+from opendbc.car.hyundai.casper_restart import CasperRestart
+from opendbc.car.hyundai.values import CAR, HyundaiFlags
+
+DBC = "hyundai_kia_generic"
+SCC = (0x420, 0x421, 0x389)
+LongState = structs.CarControl.Actuators.LongControlState
+
+
+def drive(restart, seconds, *, off_time=0.55, engaged=True, driver=False, v_ego=0.0, stopping=False, accel=0.6,
+          lead=4.0, lead_speed=0.0, visible=True):
+  """Returns (off, acceleration) for each 20 ms message and the final lead distance."""
+  sent = []
+  for _ in range(round(seconds / 0.02)):
+    lead += lead_speed * 0.02
+    sent.append(restart.update(off_time, engaged, driver, v_ego, stopping, accel, (visible, lead, lead_speed)))
+  return sent, lead
+
+
+def off_count(sent):
+  return sum(off for off, _ in sent)
+
+
+def stopped(seconds=3.0, **kwargs):
+  restart = CasperRestart()
+  sent, _ = drive(restart, seconds, stopping=True, accel=-0.5, **kwargs)
+  assert sent == [(False, -0.5)] * len(sent)
+  return restart
+
+
+def test_restarts_once_when_the_lead_leaves_and_the_car_does_not():
+  restart = stopped()
+  sent, lead = drive(restart, 4, lead_speed=1.0)
+  first = next(i for i, (off, _) in enumerate(sent) if off)
+  assert first * 0.02 == pytest.approx(1.0, abs=0.05)  # 0.5 m at 1 m/s, then 0.5 s of waiting
+  assert off_count(sent) == 27 or off_count(sent) == 28  # 0.55 s
+  assert all(sent[first + i] == (True, 0.0) for i in range(off_count(sent)))
+  after = [accel for _, accel in sent[first + off_count(sent):]]
+  assert after[0] == 0.3 and after[-1] == 0.6
+  assert max(b - a for a, b in zip(after, after[1:], strict=False)) <= 0.02 + 1e-9
+  assert off_count(drive(restart, 10, lead=lead, lead_speed=1.0)[0]) == 0  # once per stop
+
+
+def test_next_stop_may_try_again():
+  restart = stopped()
+  assert off_count(drive(restart, 4, lead_speed=1.0)[0])
+  drive(restart, 1, v_ego=3.0, lead=8.0)
+  drive(restart, 3, stopping=True, accel=-0.5)
+  assert off_count(drive(restart, 4, lead_speed=1.0)[0])
+
+
+@pytest.mark.parametrize("off_time, frames", [(0.0, 0), (0.05, 2), (0.3, 15), (1.0, 50)])
+def test_off_time_setting(off_time, frames):
+  assert off_count(drive(stopped(off_time=off_time), 5, off_time=off_time, lead_speed=1.0)[0]) == pytest.approx(frames, abs=1)
+
+
+@pytest.mark.parametrize("case", [
+  dict(driver=True), dict(engaged=False), dict(stopping=True, accel=-0.5), dict(accel=0.0), dict(accel=-0.2),
+  dict(v_ego=0.2), dict(visible=False), dict(lead_speed=0.0), dict(lead_speed=0.2),
+], ids=str)
+def test_other_situations_are_left_alone(case):
+  args = dict(lead_speed=1.0) | case
+  sent, _ = drive(stopped(), 2, **args)
+  assert sent == [(False, args.get("accel", 0.6))] * len(sent)
+
+
+def test_car_that_follows_by_itself_is_left_alone():
+  restart = stopped()
+  sent, lead = drive(restart, 0.9, lead_speed=1.0)
+  sent += drive(restart, 5, lead=lead, lead_speed=1.0, v_ego=0.3)[0]
+  assert off_count(sent) == 0
+
+
+@pytest.mark.parametrize("gap", [0, 0.1, 0.5])
+def test_lost_lead_is_not_a_departure(gap):
+  # Recorded: a standing object 7 m ahead disappeared and the car started. Whatever is tracked next was never seen standing.
+  restart = stopped(lead=7.0)
+  drive(restart, gap, visible=False)
+  assert off_count(drive(restart, 5, lead=15.0, lead_speed=2.0)[0]) == 0
+
+
+@pytest.mark.parametrize("change", [
+  dict(driver=True), dict(engaged=False), dict(stopping=True, accel=-0.5), dict(v_ego=0.2), dict(visible=False), dict(lead_speed=0.0),
+], ids=str)
+def test_any_change_while_off_returns_at_once_and_does_not_try_again(change):
+  restart = stopped()
+  sent, lead = drive(restart, 1.2, lead_speed=1.0)
+  assert sent[-1] == (True, 0.0)
+  args = dict(lead_speed=1.0) | change
+  sent, lead = drive(restart, 1, lead=lead, **args)
+  assert sent[0] == (False, args.get("accel", 0.6))
+  assert off_count(sent) == 0
+  assert off_count(drive(restart, 5, lead=lead, lead_speed=1.0)[0]) == 0
+
+
+def make_controller(monkeypatch, platform=CAR.HYUNDAI_CASPER, pulse=55):
+  settings = {"CasperRestartPulse": pulse, "HyundaiCameraSCC": 1}
+  params = NS(get_int=lambda key: settings.get(key, 0), get_bool=lambda key: False, get_float=lambda key: 0.0)
+  monkeypatch.setattr(carcontroller, "Params", lambda: params)
+  cp = structs.CarParams(carFingerprint=platform, flags=int(HyundaiFlags.CAMERA_SCC), openpilotLongitudinalControl=True,
+                         wheelbase=2.4, steerRatio=14.0)
+  return carcontroller.CarController({Bus.pt: DBC}, cp)
+
+
+def run(controller, seconds, *, enabled=True, state=LongState.pid, accel=0.6, lead=4.0, lead_speed=0.0, **out):
+  """All SCC messages sent, as {address: data} per 20 ms, and the final lead distance."""
+  frames = []
+  car_state = structs.CarState(canValid=True, standstill=True, **out)
+  car_state.cruiseState.available = True
+  cs = NS(CP=controller.CP, out=car_state, is_metric=True, lkas11=None, mdps12=None, scc11={}, scc12={}, scc13=None, scc14={}, fca11=None,
+          cruise_buttons=[0], paddle_button_prev=0, softHoldActive=0,
+          modelV2=NS(frameId=1, position=NS(yStd=[0.1] * 33)))
+  cc = structs.CarControl(enabled=enabled, longActive=enabled)
+  cc.actuators.accel, cc.actuators.longControlState = accel, state
+  hud = cc.hudControl
+  hud.leadVisible, hud.leadRelSpeed, hud.leadDistanceBars, hud.setSpeed = True, lead_speed, 2, 15.0
+  for _ in range(round(seconds * 100)):
+    lead += lead_speed * 0.01
+    hud.leadDistance = lead
+    _, messages = controller.update(cc.as_reader(), cs, (controller.frame + 1) * 10_000_000)
+    scc = {address: bytes(data) for address, data, _ in messages if address in SCC}
+    if scc:
+      frames.append(scc)
+  return frames, lead
+
+
+def signals(frames):
+  parser = CANParser(DBC, [("SCC11", 50), ("SCC12", 50), ("SCC14", 50)], 0)
+  decoded = []
+  for i, frame in enumerate(frames):
+    parser.update([(i + 1) * 20_000_000, [(address, data, 0) for address, data in frame.items()]])
+    decoded.append(dict(parser.vl["SCC12"]) | {"mode14": parser.vl["SCC14"]["ACCMode"], "set": parser.vl["SCC11"]["VSetDis"]})
+  return decoded
+
+
+def restart_drive(monkeypatch, **kwargs):
+  controller = make_controller(monkeypatch, **kwargs)
+  run(controller, 3, state=LongState.stopping, accel=-0.5)
+  return run(controller, 3, lead_speed=1.0)[0]
+
+
+def test_controller_sends_off_then_on(monkeypatch):
+  sent = signals(restart_drive(monkeypatch))
+  off = [i for i, m in enumerate(sent) if m["ACCMode"] == 0]
+  assert off == list(range(off[0], off[0] + len(off))) and len(off) in (27, 28)
+  for i in off:
+    assert (sent[i]["mode14"], sent[i]["set"], sent[i]["StopReq"], sent[i]["aReqRaw"], sent[i]["aReqValue"]) == (4, 0, 0, 0, 0)
+  assert (sent[off[-1] + 1]["ACCMode"], sent[off[-1] + 1]["mode14"], sent[off[-1] + 1]["StopReq"]) == (1, 1, 0)
+  assert sent[off[-1] + 1]["aReqRaw"] == pytest.approx(0.3, abs=0.011)
+  assert sent[-1]["aReqRaw"] == pytest.approx(0.6, abs=0.011)
+
+
+def test_off_messages_equal_a_real_cancel(monkeypatch):
+  frames = restart_drive(monkeypatch)
+  off = next(i for i, m in enumerate(signals(frames)) if m["ACCMode"] == 0)
+  # The same moment, with cruise cancelled by the driver instead.
+  controller = make_controller(monkeypatch, pulse=0)
+  run(controller, 3, state=LongState.stopping, accel=-0.5)
+  before, lead = run(controller, off * 0.02, lead_speed=1.0)
+  assert before == frames[:off]
+  cancelled, _ = run(controller, 0.5, enabled=False, state=LongState.off, accel=0.0, lead=lead, lead_speed=1.0)
+  assert cancelled == frames[off:off + 25]
+
+
+@pytest.mark.parametrize("kwargs", [dict(pulse=0), dict(platform=CAR.HYUNDAI_SONATA)], ids=str)
+def test_off_by_default_and_only_for_the_gasoline_casper(monkeypatch, kwargs):
+  assert all(m["ACCMode"] == 1 for m in signals(restart_drive(monkeypatch, **kwargs)))
+
+
+@pytest.mark.parametrize("raw, used", [(-5, 0.0), (55, 0.55), (500, 1.0)])
+def test_setting_range(monkeypatch, raw, used):
+  controller = make_controller(monkeypatch, pulse=raw)
+  run(controller, 0.02)
+  assert controller.casper_restart_off_time == pytest.approx(used)

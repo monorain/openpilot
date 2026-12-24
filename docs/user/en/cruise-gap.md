@@ -140,6 +140,20 @@ Changes apply within about one second, including while driving. Stronger output 
 
 The description above concerns upstream control. The final CANFD request override is described below.
 
+### `CasperRestartPulse` · Restart trial
+
+A trial for the gasoline Casper only; the default `0` is off. When the car ahead has left and acceleration is requested but the car stays stopped, the cruise signals sent to the car are switched off for this time (×0.01 s) and on again. `55` (0.55 s) is the suggested trial value. openpilot stays engaged, so there is no disengage sound.
+
+It acts once per stop, after all of these have held for 0.5 s:
+
+- The same car ahead, seen standing for at least 1 s, has moved 50 cm away and is still moving.
+- Acceleration is requested while the car is fully stopped.
+- No pedal or cruise button is pressed, and neither soft hold nor auto hold is active.
+
+If a condition fails or the car moves while the signals are off, normal signals return at once. It does nothing at a light without a car ahead.
+
+**Caution:** Braking may be released meanwhile: the car can roll forward on level ground or back on a slope, and it can start as soon as cruise is on again. Test on level ground with nobody behind, ready to brake.
+
 <a id="canfd-stopping"></a>
 ### CANFD stopping control
 

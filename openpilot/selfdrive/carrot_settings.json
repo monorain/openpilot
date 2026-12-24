@@ -448,7 +448,8 @@
                 "StopDistanceCarrot",
                 "StoppingAccel",
                 "VEgoStopping",
-                "AChangeCostStarting"
+                "AChangeCostStarting",
+                "CasperRestartPulse"
               ]
             },
             {
@@ -4271,6 +4272,23 @@
       "max": -50,
       "default": -50,
       "unit": 10
+    },
+    {
+      "group": "주행튜닝",
+      "name": "CasperRestartPulse",
+      "title": "[시험] 정차 후 재출발 크루즈 껐다 켜기x0.01초(0)",
+      "descr": "앞차가 출발했는데 차가 움직이지 않으면 차에 보내는 크루즈 신호를 설정한 시간만큼 껐다 켬.\n0: 사용 안 함\n55: 0.55초(권장 시험값)\n꺼진 동안 제동이 풀려 차가 밀릴 수 있으므로 브레이크를 밟을 준비를 해야 함.\n가솔린 캐스퍼 전용.",
+      "risk": "high",
+      "egroup": "LONG",
+      "etitle": "[Trial] Restart Cruise Off/On x0.01s(0)",
+      "edescr": "When the car ahead leaves but this car does not move, sends cruise off for this time, then on again.\n0: Off\n55: 0.55 s (suggested trial value)\nBraking may be released meanwhile and the car may roll. Be ready to brake.\nGasoline Casper only.",
+      "cgroup": "纵向控制",
+      "ctitle": "[试验] 停车后重新起步 巡航关再开 x0.01秒(0)",
+      "cdescr": "前车已起步而本车不动时，按设定时间向车辆发送巡航关闭信号后再开启。\n0: 不使用\n55: 0.55 秒（建议试验值）\n关闭期间制动可能释放，车辆可能溜动，请随时准备踩刹车。\n仅限汽油版 Casper。",
+      "min": 0,
+      "max": 100,
+      "default": 0,
+      "unit": 5
     },
     {
       "group": "가속설정",
