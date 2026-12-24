@@ -172,6 +172,7 @@ class VCruiseCarrot:
   _sign_limit = 0
   _limit_source_kph = 0
   _limit_from_sign = False
+  _limit_from_merge = False
   _limit_before_sign = None
   _sign_set_kph = -1.
   _road_ramp_target = None  # set speed a road limit ramp is heading to, None = no ramp
@@ -923,7 +924,8 @@ class VCruiseCarrot:
     stock, sign = getattr(CS, 'speedLimit', 0), bool(getattr(CS, 'speedLimitFromSign', False))
     if stock > 0 and sign:
       self._sign_limit = stock
-    if self._road_limit_live or self._merged(CS):
+    self._limit_from_merge = not self._road_limit_live and self._merged(CS)
+    if self._road_limit_live or self._limit_from_merge:
       self._limit_from_sign = False
     elif stock > 0 and stock == self.nRoadLimitSpeed:
       self._limit_from_sign = sign
@@ -931,8 +933,8 @@ class VCruiseCarrot:
       self._limit_from_sign = 0 < self._sign_limit == self.nRoadLimitSpeed
     self._limit_source_kph = self.nRoadLimitSpeed
 
-  def _merged(self, CS):  # carrot_serv already uses the motorway limit while the car still reports the ramp's
-    return getattr(CS, 'speedLimit', 0) > 0 and 0 < getattr(CS, 'vehicleNaviMergeSpeed', 0) == self.nRoadLimitSpeed
+  def _merged(self, CS):  # carrot_serv already uses a limit up to the motorway's while the car still reports the ramp's
+    return 0 < getattr(CS, 'speedLimit', 0) < self.nRoadLimitSpeed <= getattr(CS, 'vehicleNaviMergeSpeed', 0)
 
   def _live_road_limit(self, CS):
     # carrot_serv keeps its last limit (boot 30, or an old road's) when the stock navigation sends 0. Trust it only while
@@ -1039,6 +1041,8 @@ class VCruiseCarrot:
         if target_kph < set_kph and self._road_restore is None and self.enabled_last:
           self._road_restore = (set_kph, self.nRoadLimitSpeed_last)
         self._sign_set_kph = target_kph = min(target_kph, set_kph)
+      if self._limit_from_merge:  # a step towards the motorway limit must not slow a driver who already set more
+        target_kph = max(target_kph, v_cruise_kph)
       v_cruise_kph = self._start_road_ramp(v_cruise_kph, target_kph)
     elif self.nRoadLimitSpeed < self.nRoadLimitSpeed_last and self.autoRoadSpeedAdjust > 0:
       # A second drop during a ramp builds on where that ramp was heading, not on the speed it happened to reach.

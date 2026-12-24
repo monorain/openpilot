@@ -259,7 +259,7 @@ def test_sign_limit_only_fills_in_for_navigation(navigation_update, source):
 def test_motorway_limit_after_a_merge(navigation_update, source, enabled):
   serv, CS, update = navigation_update
   if enabled:
-    update.values["RampMergeSpeedLimit"] = 1
+    update.values.update(RampMergeSpeedLimit=1, RampMergeSpeedPercent=100)
   serv.active_count = 200 if source == "app" else 0
   serv.active_kisa_count = 200 if source == "kisa" else 0
   serv.mapbox_nav_active = source == "mapbox"
@@ -276,3 +276,19 @@ def test_motorway_limit_after_a_merge(navigation_update, source, enabled):
   assert result.desiredSpeed == 200
   CS.vehicleNaviMergeSpeed = CS.speedLimit = 0  # left for a road without a limit
   assert update().nRoadLimitSpeed == 30
+
+
+@pytest.mark.parametrize("percent, expected", [(100, 80), (50, 65), (0, 53), (500, 80)])  # out of range: 10-100
+def test_merge_percent_setting(navigation_update, percent, expected):
+  _, CS, update = navigation_update
+  update.values.update(RampMergeSpeedLimit=1, RampMergeSpeedPercent=percent)
+  CS.speedLimit, CS.vehicleNaviMergeSpeed, CS.vEgo = 30, 80, 50 / 3.6
+  state = log.LaneChangeState
+  meta, lead = SimpleNamespace(laneChangeState=state.laneChangeFinishing), SimpleNamespace(status=True, vLead=59 / 3.6)
+  update.sm.update(modelV2=SimpleNamespace(meta=meta), radarState=SimpleNamespace(leadOne=lead))
+  for _ in range(30):
+    update()
+  meta.laneChangeState = state.off
+  assert update().nRoadLimitSpeed == expected
+  CS.speedLimit = 80
+  assert update().nRoadLimitSpeed == 80

@@ -315,7 +315,8 @@
                 "AutoRoadSpeedAdjust",
                 "AutoSpeedUptoRoadSpeedLimit",
                 "RoadSignSpeedLimit",
-                "RampMergeSpeedLimit"
+                "RampMergeSpeedLimit",
+                "RampMergeSpeedPercent"
               ]
             },
             {
@@ -4879,7 +4880,7 @@
       "name": "RampMergeSpeedLimit",
       "title": "합류 시 본선 제한속도 미리 적용",
       "descr": "연결로에서 차로 변경을 마치고 앞차가 연결로 제한속도보다 20km/h 이상 빠르면, 순정 내비가 바뀌기 전에 본선 제한속도를 적용함.\n설정속도가 오를 수 있으며 합류를 잘못 판단할 수 있음.\n가솔린 캐스퍼 전용.",
-      "related": ["AutoRoadSpeedAdjust", "AutoSpeedUptoRoadSpeedLimit"],
+      "related": ["RampMergeSpeedPercent", "AutoRoadSpeedAdjust", "AutoSpeedUptoRoadSpeedLimit"],
       "risk": "high",
       "egroup": "SPEED",
       "etitle": "Use Motorway Limit After Merging",
@@ -4892,6 +4893,23 @@
       "default": 0,
       "unit": 1,
       "control": "toggle"
+    },
+    {
+      "group": "감속제어",
+      "name": "RampMergeSpeedPercent",
+      "title": "합류 시 속도 상승 비율(100%)",
+      "descr": "합류한 순간의 속도와 본선 제한속도의 차이 중 미리 올릴 비율임.\n100: 본선 제한속도\n50: 두 속도의 중간값(50과 80이면 65)\n내비가 본선으로 바뀌면 본선 제한속도를 그대로 사용함.",
+      "related": ["RampMergeSpeedLimit", "AutoRoadSpeedLimitOffset"],
+      "egroup": "SPEED",
+      "etitle": "Merge Speed Increase(100%)",
+      "edescr": "Share of the gap between the speed at the merge and the motorway limit that is applied early.\n100: The motorway limit\n50: Halfway (50 and 80 give 65)\nThe full motorway limit applies once the navigation switches.",
+      "cgroup": "速度控制",
+      "ctitle": "汇入时提速比例(100%)",
+      "cdescr": "汇入瞬间车速与主路限速之差中，提前提高的比例。\n100：主路限速\n50：两者的中间值（50 与 80 则为 65）\n导航切换到主路后，直接使用主路限速。",
+      "min": 10,
+      "max": 100,
+      "default": 100,
+      "unit": 10
     },
     {
       "group": "화면",

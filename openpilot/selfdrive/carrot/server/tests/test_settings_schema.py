@@ -180,6 +180,16 @@ def test_ramp_merge_limit_is_an_opt_in_toggle(settings, params):
   assert merge["name"] in next(group for group in speed["groups"] if group["id"] == "SPEED_LIMIT")["params"]
 
 
+def test_ramp_merge_percent_follows_its_toggle(settings, params):
+  percent = next(p for p in params if p["name"] == "RampMergeSpeedPercent")
+  assert (percent["min"], percent["max"], percent["default"], percent["unit"]) == (10, 100, 100, 10)
+  assert '{"RampMergeSpeedPercent", {PERSISTENT, INT, "100"}}' in PARAMS_KEYS_PATH.read_text(encoding="utf-8")
+  driving = next(category for category in settings["menu"] if category["id"] == "DRIVING")
+  speed = next(group for group in driving["groups"] if group["id"] == "SPEED")
+  limits = next(group for group in speed["groups"] if group["id"] == "SPEED_LIMIT")["params"]
+  assert limits.index("RampMergeSpeedPercent") == limits.index("RampMergeSpeedLimit") + 1
+
+
 def test_onnx_vision_toggle_uses_existing_runtime_flag_and_first_steering_section(settings, params):
   by_name = {p["name"]: p for p in params}
   vision = by_name["ShareData"]

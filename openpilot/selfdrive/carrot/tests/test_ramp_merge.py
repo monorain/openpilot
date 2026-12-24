@@ -80,3 +80,16 @@ def test_unknown_ramp_limit_is_not_used():
   merge = RampMerge()
   change_lane(merge, 90, limit=0)
   assert run(merge, 200, lead=90, limit=0) == 0
+
+
+@pytest.mark.parametrize("v_ego, percent, expected", [
+  (50, 100, 80), (50, 50, 65), (50, 10, 53), (49.7, 50, 65), (90, 50, 80), (80, 50, 80),
+  (20, 50, 50), (20, 10, 0),  # 26 is below the ramp's 30: nothing to gain
+])
+def test_percent_of_the_way_to_the_motorway_limit(v_ego, percent, expected):
+  merge = RampMerge()
+  change_lane(merge, 59)
+  assert merge.update(80, 30, OFF, 59, v_ego, percent) == expected
+  for speed in (60, 70, 85, 30):  # it does not creep up or down with the car
+    assert merge.update(80, 30, OFF, 0, speed, percent) == expected
+  assert merge.update(80, 80, OFF, 0, 60, percent) == 0

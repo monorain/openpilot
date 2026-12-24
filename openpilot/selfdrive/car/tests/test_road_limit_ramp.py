@@ -324,3 +324,21 @@ def test_ramp_limit_in_use_is_not_a_merge():
   assert helper._speed_up_limit == 30
   merge(helper, 45, 0, 80, frames=1)  # nothing reported now: an old 80 is not live
   assert helper._speed_up_limit == 0
+
+
+def test_partial_merge_limit_raises_in_two_steps():
+  helper = make_sign(45, limit=30)
+  helper._sign_limit = 65  # an earlier sign with the same value must not turn it into a sign limit
+  assert merge(helper, 45, 30, 65) == 80  # limit + offset
+  assert merge(helper, 80, 80, 80) == 95
+
+
+def test_partial_merge_limit_does_not_lower_the_drivers_speed():
+  helper = make_sign(90, limit=30)
+  assert merge(helper, 90, 30, 65, frames=3000) == 90
+
+
+def test_partial_merge_limit_follows_a_close_lead_up_to_the_limit():
+  helper = make_sign(51, limit=30)
+  helper.v_lead_kph, helper.d_rel = 90, 20
+  assert merge(helper, 51, 30, 65) == 65

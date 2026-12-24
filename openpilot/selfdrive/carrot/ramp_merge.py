@@ -24,9 +24,12 @@ class RampMerge:
     self.decide_frames = 0
     self.lead_frames = 0
     self.merged = False
+    self.merge_kph = 0      # own speed when the merge was noticed
 
-  def update(self, motorway_kph, limit_kph, lane_change_state, lead_kph):
-    """Motorway limit once merged, else 0 (use what the navigation reports).
+  def update(self, motorway_kph, limit_kph, lane_change_state, lead_kph, v_ego_kph=0, percent=100):
+    """Limit to use once merged, else 0 (use what the navigation reports).
+
+    It lies percent of the way from the speed at the merge to the motorway limit: 50 and 80 km/h give 65 at 50%.
 
     motorway_kph: limit of the motorway this ramp leads to, -1 on a motorway, 0 on any other road.
     """
@@ -49,5 +52,11 @@ class RampMerge:
     if self.finishing and not changing:
       self.decide_frames = DECIDE_FRAMES
     self.finishing = lane_change_state == LaneChangeState.laneChangeFinishing
-    self.merged |= self.decide_frames > 0 and self.lead_frames >= LEAD_FRAMES
-    return motorway_kph if self.merged else 0
+    if not self.merged and self.decide_frames > 0 and self.lead_frames >= LEAD_FRAMES:
+      self.merged = True
+      self.merge_kph = v_ego_kph  # kept: following the speed would end at the motorway limit with any percent
+    if not self.merged:
+      return 0
+    limit = round(self.merge_kph + max(0, motorway_kph - self.merge_kph) * percent / 100)
+    limit = min(limit, int(motorway_kph))
+    return limit if limit > self.ramp_kph else 0

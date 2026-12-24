@@ -311,6 +311,14 @@ A new route or another limit from the navigation ends it at once, and it does no
 
 `AutoRoadSpeedAdjust` and `AutoSpeedUptoRoadSpeedLimit` can then raise the set speed. A lane change within the ramp behind a fast car can be mistaken for a merge.
 
+### `RampMergeSpeedPercent`
+
+How far to go when `RampMergeSpeedLimit` notices a merge, from `10` to `100`; `100` by default.
+
+    limit used = speed at the merge + (motorway limit - speed at the merge) × percent
+
+Merging at 50 km/h onto an 80 km/h motorway gives 80 with `100` and 65 with `50`. It is calculated once, from the speed at the merge, and used only when it is above the ramp limit. `AutoRoadSpeedLimitOffset` is added to it as to any road limit. A set speed that is already higher is not lowered. Once the navigation switches, the full motorway limit applies.
+
 <a id="speed-bump"></a>
 ## 3. Speed bumps
 
