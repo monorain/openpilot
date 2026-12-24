@@ -28,11 +28,11 @@ def navi_hu(speed=0, camera=False):
 
 
 class Car:
-  def __init__(self, monkeypatch, car=CAR.HYUNDAI_CASPER):
-    values = {"HyundaiCameraSCC": 1, "VehicleSpeedCameraDistanceTime": 70}
+  def __init__(self, monkeypatch, car=CAR.HYUNDAI_CASPER, **settings):
+    values = {"HyundaiCameraSCC": 1, "VehicleSpeedCameraDistanceTime": 70} | settings
     fingerprint = {bus: {} for bus in range(8)}
     fingerprint[0][NAVI_HU] = 8
-    params = SimpleNamespace(get_int=lambda key: values.get(key, 0), get_bool=lambda key: key == "ControlsReady",
+    params = SimpleNamespace(get_int=lambda key: values.get(key, 0), get_bool=lambda key: key == "ControlsReady" or bool(values.get(key, 0)),
                              get=lambda key: repr(fingerprint), put_bool=values.__setitem__)
     for module in (interface, carstate, hyundaicanfd):
       monkeypatch.setattr(module, "Params", lambda: params)
@@ -224,3 +224,90 @@ def test_new_route_drops_the_motorway_ahead(monkeypatch):
   assert car.cs.casper_navi.merge_speed(car.cs.totalDistance) == 80
   car.send(SEGMENT, bytes.fromhex("0000003a15600000"))
   assert car.cs.casper_navi.merge_speed(car.cs.totalDistance) == 0
+
+
+CURVES = 0x40B
+
+
+def bend(offset, radius, counter=0, span=5, path=0, kind=1):
+  """Curve point; radius as the navigation gives it, + left."""
+  value = 511 if radius is None else 511 + round(radius / 3.8)
+  return (offset | path << 13 | counter << 19 | span << 23 | value << 33 | kind << 53).to_bytes(8, "little")
+
+
+def curve_car(monkeypatch, **settings):
+  car = Car(monkeypatch, **({"VehicleNaviCurveControl": 1} | settings))
+  car.send(SEGMENT, RESTART)
+  return car
+
+
+def curve(ret):
+  return ret.vehicleNaviCurveAnyRoad, round(ret.vehicleNaviCurveDistance), round(1 / ret.vehicleNaviCurveCurvature) if ret.vehicleNaviCurveCurvature else 0
+
+
+def test_recorded_curve_is_decoded(monkeypatch):
+  # 14f 14:21: 1977 m ahead, code 557, driven with 145 m radius
+  car = curve_car(monkeypatch)
+  car.send(CURVES, bytes.fromhex("b90700055a042000"))
+  assert curve(car.drive(1000)) == (False, 0, 0)  # further than the look-ahead
+  ret = car.drive(477)
+  assert curve(ret) == (True, 500, 131)
+  assert ret.vehicleNaviCurveSpeed == pytest.approx(59, abs=1)
+  assert ret.vehicleNaviCurveRouteState == 0 and not ret.vehicleNaviCurveRoadAllowed  # not a motorway
+
+
+def test_curve_holds_through_its_end(monkeypatch):
+  car = curve_car(monkeypatch)
+  for i, (offset, radius) in enumerate([(300, 400), (310, 150), (320, 400), (330, None)]):
+    car.send(CURVES, bend(offset, radius, i % 4))
+  assert curve(car.drive(200)) == (True, 110, 111)
+  assert curve(car.drive(112)) == (True, 0, 111)
+  assert curve(car.drive(12)) == (True, 0, 299)
+  assert curve(car.drive(12)) == (False, 0, 0)
+
+
+def test_right_curve_and_nearer_gentler_curve(monkeypatch):
+  car = curve_car(monkeypatch)
+  car.send(CURVES, bend(100, 400))
+  car.send(CURVES, bend(700, -60, 1))
+  assert curve(car.drive(20)) == (True, 80, 299)  # the sharp one still leaves room
+  assert curve(car.drive(300)) == (True, 380, -46)
+
+
+@pytest.mark.parametrize("message", [bend(300, 100, path=1), bend(300, 100, kind=16), bend(300, None), bend(8191, 100), bend(30, 100)], ids=str)
+def test_other_points_are_ignored(monkeypatch, message):
+  car = curve_car(monkeypatch)
+  car.send(CURVES, message)
+  assert curve(car.drive(20)) == (False, 0, 0)
+
+
+def test_restarted_path(monkeypatch):
+  car = curve_car(monkeypatch)
+  car.send(CURVES, bend(200, 100))
+  car.drive(170)
+  car.send(SEGMENT, RESTART)
+  assert curve(car.drive(5)) == (False, 0, 0)        # not on the new path
+  car.send(CURVES, bend(25, -100))                   # appears right at the car, other direction
+  assert curve(car.drive(5)) == (False, 0, 0)
+  car.send(CURVES, bend(20, 100, 1))                 # the curve that was announced long before
+  assert curve(car.drive(5)) == (True, 15, 74)
+
+
+def test_new_report_replaces_the_old_one(monkeypatch):
+  car = curve_car(monkeypatch)
+  car.send(CURVES, bend(300, 60))
+  car.drive(100)
+  car.send(CURVES, bend(201, 500, 1))
+  assert curve(car.drive(20)) == (True, 181, 376)
+
+
+def test_curves_are_off_by_default_and_for_other_cars(monkeypatch):
+  for car in (curve_car(monkeypatch, VehicleNaviCurveControl=0), curve_car(monkeypatch, car=CAR.HYUNDAI_SONATA)):
+    car.send(CURVES, bend(300, 60))
+    ret = car.drive(100)
+    assert curve(ret) == (False, 0, 0) and ret.vehicleNaviCurveSpeed == 0
+  assert CURVES not in car.parsers[Bus.pt].addresses
+
+
+def test_missing_curves_do_not_make_can_invalid(monkeypatch):
+  assert Car(monkeypatch).parsers[Bus.pt].message_states[CURVES].ignore_alive

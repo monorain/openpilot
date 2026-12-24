@@ -314,3 +314,21 @@ def test_mobile_zone_offset_leaves_other_cameras_alone(navigation_update, mobile
   assert update().desiredSpeed == 65
   CS.vehicleNaviMobileZoneSpeed, CS.vehicleNaviMobileZoneDistance = 60, 1
   assert update().desiredSpeed == min(65, 60 + mobile)  # the lower target wins
+
+
+@pytest.mark.parametrize("control, predicted, external, slows", [(1, 1, False, True), (0, 1, False, False), (1, 0, False, False), (1, 1, True, False)])
+def test_casper_curve_slows_on_any_road(navigation_update, control, predicted, external, slows):
+  serv, CS, update = navigation_update
+  update.values.update(VehicleNaviCurveControl=control, VehicleNaviCurveMppControl=predicted, VehicleNaviCurveSpeedFactor=100,
+                       VehicleNaviCurveCtrlEnd=3, AutoCurveSpeedLowerLimit=30)
+  serv.active_count = 80 if external else 0
+  CS.vehicleNaviCurveAnyRoad, CS.vehicleNaviCurveRoadAllowed = True, False
+  CS.vehicleNaviCurveRouteActive, CS.vehicleNaviCurveRouteState, CS.vehicleNaviCurveIsRamp = False, 0, False
+  CS.vehicleNaviCurveSpeed, CS.vehicleNaviCurveCurvature, CS.vehicleNaviCurveDistance = 56., 1 / 111, 0.
+  result = update()
+  assert (result.desiredSource, result.desiredSpeed) == (("hda_curve", 56) if slows else (result.desiredSource, 200))
+  CS.vehicleNaviCurveDistance = 200.
+  expected = math.sqrt((56 / 3.6)**2 + 2 * 1.35 * (200 - 56 / 3.6 * 3)) * 3.6
+  assert update().desiredSpeed == (int(expected) if slows else 200)
+  CS.vehicleNaviCurveAnyRoad = False
+  assert update().desiredSpeed == 200

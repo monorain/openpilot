@@ -9,7 +9,7 @@ from opendbc.car import Bus, create_button_events, structs, DT_CTRL
 from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.carlog import carlog
 from opendbc.car.hyundai.hyundaicanfd import CanBus
-from opendbc.car.hyundai.casper_navi import NAVI_PREVIEW_MSG, NAVI_SEGMENT_MSG, CasperNaviPreview
+from opendbc.car.hyundai.casper_navi import NAVI_CURVE_MSG, NAVI_PREVIEW_MSG, NAVI_SEGMENT_MSG, CasperNaviPreview
 from opendbc.car.hyundai.casper_sign import SIGN_MSG, CasperSignLimit, TurnWatch
 from opendbc.car.hyundai.casper_scc import CasperSccMonitor
 from opendbc.car.hyundai.navi_speedcam import SpeedcamPolicy
@@ -307,6 +307,7 @@ class CarState(CarStateBase):
   speedcamLimitOffset = -1  # class defaults for test helpers built with __new__
   casper_navi = None
   casper_sign = None
+  casper_curve_enabled = False
   casper_turn = None
 
   def __init__(self, CP):
@@ -1081,6 +1082,14 @@ class CarState(CarStateBase):
       ret.vehicleNaviMobileZoneSpeed, ret.vehicleNaviMobileZoneDistance = self.casper_navi.mobile_zone(
         self.totalDistance, self.vehicleSpeedCameraDistanceTime)
       ret.vehicleNaviMergeSpeed = self.casper_navi.merge_speed(self.totalDistance)
+      self.casper_navi.update_curves(cp, self.totalDistance, self._decode_hyundai_navi_curvature)
+      if self.casper_curve_enabled:
+        curve = self.casper_navi.curve(self.totalDistance, self._casper_curve_target, self.vehicleNaviCurveDecelRate, self.vehicleNaviCurveControlEnd)
+        if curve is not None:
+          ret.vehicleNaviCurveDistance, ret.vehicleNaviCurveCurvature = curve
+          ret.vehicleNaviCurveSpeed = self._vehicle_navi_curve_reference_speed(curve[1])
+          ret.vehicleNaviCurveRouteState = 0  # the likely path: this navigation does not tell whether a route is set
+          ret.vehicleNaviCurveAnyRoad = True
 
     if prev_main_buttons == 0 and self.main_buttons[-1] != 0:
       self.main_enabled = not self.main_enabled
@@ -1162,6 +1171,10 @@ class CarState(CarStateBase):
     self.vehicleNaviCurveDecelRate = max(0.01, raw_decel * 0.01)
     self.vehicleNaviCurveControlEnd = max(0.0, float(raw_ctrl_end))
     self.vehicleNaviRampCurveControl = self._read_op_bool("VehicleNaviRampCurveControl", True)
+    self.casper_curve_enabled = self.casper_navi is not None and self._read_op_bool("VehicleNaviCurveControl", False)
+
+  def _casper_curve_target(self, curvature):
+    return max(self.vehicleNaviCurveLowerLimit, self._vehicle_navi_curve_reference_speed(curvature) * self.vehicleNaviCurveSpeedFactor) * CV.KPH_TO_MS
 
   def _read_speedcam_params(self):
     # AutoNaviSpeedCtrlMode 3 (+mobile cameras) also decelerates for stock mobile zones (0x4BE kind 3).
@@ -3918,7 +3931,7 @@ class CarState(CarStateBase):
     optional = [("EMS21", math.nan)]
     optional_cam = []
     if CP.carFingerprint == CAR.HYUNDAI_CASPER:
-      optional += [(NAVI_SEGMENT_MSG, math.nan), (NAVI_PREVIEW_MSG, math.nan)]
+      optional += [(NAVI_SEGMENT_MSG, math.nan), (NAVI_PREVIEW_MSG, math.nan), (NAVI_CURVE_MSG, math.nan)]
       optional_cam = [(SIGN_MSG, math.nan)]
     parsers = {
       # EMS21 carries SCR_UREA_LEVEL on diesel platforms. NaN frequency makes

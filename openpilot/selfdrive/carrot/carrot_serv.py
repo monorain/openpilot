@@ -666,7 +666,7 @@ class CarrotServ:
   def _vehicle_navi_curve_available(CS):
     if CS is None:
       return False
-    road_allowed = bool(getattr(CS, "vehicleNaviCurveRoadAllowed", False))
+    road_allowed = bool(getattr(CS, "vehicleNaviCurveRoadAllowed", False) or getattr(CS, "vehicleNaviCurveAnyRoad", False))
     reference_speed = float(getattr(CS, "vehicleNaviCurveSpeed", 0.0))
     curvature = float(getattr(CS, "vehicleNaviCurveCurvature", 0.0))
     route_active = bool(getattr(CS, "vehicleNaviCurveRouteActive", False))

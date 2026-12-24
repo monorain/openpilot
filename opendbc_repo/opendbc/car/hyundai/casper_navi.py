@@ -10,13 +10,19 @@ position. Mobile zones (kind 3) never raised a warning of their own, so they nee
 The road entries keep coming about 2 km ahead while the car stays on its road and start again at offset 0 when it turns off or
 takes an exit. Their road type sits where the CAN FD 0x4B9 has it; 5 was seen on the recorded ramps only.
 The limit in the entry matched the Navi_HU limit on that road in 99.5% of 8467 samples.
+
+0x40B lists the curvature of the road ahead about every 10 m, up to 2 km, with the fields of the CAN FD 0x4BA message. Over 57 km
+all 20 curves below 250 m radius driven faster than 30 km/h were listed, their tightest point mostly within 30 m, but with a radius
+1.33 times the driven one (median).
 """
 
 from opendbc.car.hyundai.navi_speedcam import KIND_MOBILE_ZONE, decode_camera_profile
 
 NAVI_SEGMENT_MSG = "NAVI_SEGMENT_40A"
 NAVI_PREVIEW_MSG = "NAVI_PREVIEW_40C"
+NAVI_CURVE_MSG = "NAVI_CURVE_40B"
 
+PROFILE_TYPE_CURVATURE = 1
 PROFILE_TYPE_ALERT = 16
 REPEAT_FRAMES = 30       # the three copies arrive within 0.1 s; the next message comes about 0.5 s later
 MERGE_M = 30.0           # position difference between two reports of the same camera
@@ -26,6 +32,12 @@ ROAD_TYPE_RAMP = 5
 MERGE_AHEAD_M = 1000.0
 MERGE_HOLD_M = 100.0     # Navi_HU may change to the motorway limit a little later than this position
 LEFT_ROAD_M = 300.0      # recorded: a sign on the new road was confirmed 90-100 m after the road started again
+CURVE_RADIUS_SCALE = 0.75        # driven / reported radius
+CURVE_POINT_M = 4.0              # a report this close to an earlier one replaces it
+CURVE_MIN_SPAN_M = 10.0
+CURVE_MIN_NOTICE_M = 50.0        # recorded: a curve that appeared right at the car was not on the road driven
+CURVE_LOOKAHEAD_M = 800.0
+CURVE_CHOOSE_FRAMES = 5
 WARNING_LEAD_M_PER_KPH = 9.0  # a warning starts 7-8 m per km/h of the limit before its camera
 
 
@@ -39,6 +51,10 @@ class CasperNaviPreview:
     self.roads = []          # (position where it begins, road type, limit)
     self.previous_road = None
     self.restarted_at = None
+    self.curves = {}         # start position: (end position, curvature or None on a straight, usable)
+    self.previous_curves = {}
+    self.curve_choice = None
+    self.curve_frame = 0
 
   def _is_repeat(self, message, key):
     last_key, last_frame = self.last_seen.get(message, (None, 0))
@@ -57,6 +73,8 @@ class CasperNaviPreview:
         continue
       if offset == 0:
         self.cameras = []
+        self.previous_curves = self.curves or self.previous_curves
+        self.curves = {}
         self.roads = []
         self.previous_road = None
         self.restarted_at = total_distance
@@ -70,6 +88,50 @@ class CasperNaviPreview:
                    preview["PROLONG_PATH_INDEX"], preview["PROLONG_PROFILE_TYPE"], strict=True):
       if not self._is_repeat(NAVI_PREVIEW_MSG, key):
         self._add(*(int(v) for v in key), total_distance)
+
+  def update_curves(self, cp, total_distance, decode_curvature):
+    """After update(), which starts a new list when the path restarts."""
+    message = cp.vl_all[NAVI_CURVE_MSG]
+    for offset, distance, value, counter, path_index, profile_type in zip(
+      message["PROSHORT_OFFSET"], message["PROSHORT_DISTANCE"], message["PROSHORT_VALUE_0"], message["PROSHORT_CYCLIC_COUNTER"],
+      message["PROSHORT_PATH_INDEX"], message["PROSHORT_PROFILE_TYPE"], strict=True):
+      if (profile_type != PROFILE_TYPE_CURVATURE or path_index != 0 or offset >= 8191 or
+          self._is_repeat(NAVI_CURVE_MSG, (offset, distance, value, counter))):
+        continue
+      curvature = decode_curvature(value)
+      start = total_distance + offset
+      span = max(CURVE_MIN_SPAN_M, distance * 2.0 if distance < 1023 else 0.0)
+      same = [p for p in self.curves if abs(p - start) < CURVE_POINT_M]
+      # The restarted path lists the curve the car is already in again: keep the notice given before.
+      noticed = (offset >= CURVE_MIN_NOTICE_M or any(self.curves[p][2] for p in same) or
+                 any(usable and known is not None and curvature is not None and known * curvature > 0 and
+                     p - CURVE_MIN_SPAN_M <= start <= end + CURVE_MIN_SPAN_M
+                     for p, (end, known, usable) in self.previous_curves.items()))
+      for p in same:
+        del self.curves[p]
+      self.curves[start] = (start + span, curvature / CURVE_RADIUS_SCALE if curvature is not None else None, noticed)
+    if self.frame % 100 == 0:
+      self.curves = {p: c for p, c in self.curves.items() if c[0] > total_distance}
+      self.previous_curves = {p: c for p, c in self.previous_curves.items() if c[0] > total_distance}
+
+  def curve(self, total_distance, target_speed, decel, end_time):
+    """(distance, curvature) of the curve that asks for the lowest speed now, or None.
+
+    target_speed(curvature) in m/s; decel in m/s^2; slowing ends end_time seconds before the curve."""
+    self.curve_frame += 1
+    if self.curve_frame % CURVE_CHOOSE_FRAMES == 1:
+      best = None
+      for start, (end, curvature, usable) in self.curves.items():
+        if not usable or curvature is None or end <= total_distance or start - total_distance > CURVE_LOOKAHEAD_M:
+          continue
+        target = target_speed(curvature)
+        allowed = target ** 2 + 2 * decel * max(0.0, start - total_distance - target * end_time)
+        if best is None or allowed < best[0]:
+          best = (allowed, start, end, curvature)
+      self.curve_choice = best
+    if self.curve_choice is None or self.curve_choice[2] <= total_distance:
+      return None
+    return max(0.0, self.curve_choice[1] - total_distance), self.curve_choice[3]
 
   def _add(self, value, offset, _counter, path_index, profile_type, total_distance):
     decoded = decode_camera_profile(value, offset) if profile_type == PROFILE_TYPE_ALERT and path_index == 0 else None
