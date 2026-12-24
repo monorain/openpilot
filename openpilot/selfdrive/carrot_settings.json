@@ -302,6 +302,7 @@
                 "AutoNaviSpeedDecelRate",
                 "AutoNaviSpeedSafetyFactor",
                 "AutoNaviSpeedLimitOffset",
+                "MobileZoneSpeedLimitOffset",
                 "AutoNaviCountDownMode"
               ]
             },
@@ -4848,6 +4849,27 @@
       "cgroup": "速度控制",
       "ctitle": "摄像头限速偏移 (-1)",
       "cdescr": "-1: 关闭，使用限速比例 (%)\n0 及以上: 测速和区间摄像头的目标车速为限速 + 设定值\n限速低于 50km/h: 最多增加限速的 10%",
+      "min": -1,
+      "max": 20,
+      "default": -1,
+      "unit": 1,
+      "display_unit": "speedKph",
+      "unit_sentinels": [
+        -1
+      ]
+    },
+    {
+      "group": "감속제어",
+      "name": "MobileZoneSpeedLimitOffset",
+      "title": "이동식 단속 제한속도 오프셋(-1)",
+      "descr": "-1: 과속카메라와 같은 목표속도 사용\n0 이상: 이동식 단속 구간 목표속도를 제한속도 + 설정값으로 계산함.\n제한속도 50km/h 미만: 최대 제한속도의 10%까지만 더함.\n가솔린 캐스퍼 순정 내비 전용.",
+      "related": ["AutoNaviSpeedLimitOffset", "AutoNaviSpeedCtrlMode"],
+      "egroup": "SPEED",
+      "etitle": "MobileZoneLimitOffset(-1)",
+      "edescr": "-1: Same target as speed cameras\n0 or more: Mobile enforcement zone target is the limit + this value\nLimits below 50 km/h: Adds at most 10% of the limit\nGasoline Casper stock navigation only.",
+      "cgroup": "速度控制",
+      "ctitle": "移动测速限速偏移 (-1)",
+      "cdescr": "-1: 使用与测速摄像头相同的目标车速\n0 及以上: 移动测速区间的目标车速为限速 + 设定值\n限速低于 50km/h: 最多增加限速的 10%\n仅限汽油版 Casper 原车导航。",
       "min": -1,
       "max": 20,
       "default": -1,

@@ -161,6 +161,16 @@ def test_camera_limit_offset_is_off_by_default_and_next_to_the_factor(settings, 
   assert cameras.index("AutoNaviSpeedLimitOffset") == cameras.index("AutoNaviSpeedSafetyFactor") + 1
 
 
+def test_mobile_zone_offset_follows_the_camera_offset(settings, params):
+  offset = next(p for p in params if p["name"] == "MobileZoneSpeedLimitOffset")
+  assert (offset["min"], offset["max"], offset["default"], offset["unit_sentinels"]) == (-1, 20, -1, [-1])
+  assert '{"MobileZoneSpeedLimitOffset", {PERSISTENT, INT, "-1"}}' in PARAMS_KEYS_PATH.read_text(encoding="utf-8")
+  driving = next(category for category in settings["menu"] if category["id"] == "DRIVING")
+  speed = next(group for group in driving["groups"] if group["id"] == "SPEED")
+  cameras = next(group for group in speed["groups"] if group["id"] == "SPEED_CAMERA")["params"]
+  assert cameras.index("MobileZoneSpeedLimitOffset") == cameras.index("AutoNaviSpeedLimitOffset") + 1
+
+
 def test_road_sign_limit_is_a_toggle_next_to_the_road_limit(settings, params):
   sign = next(p for p in params if p["name"] == "RoadSignSpeedLimit")
   assert (sign["control"], sign["min"], sign["max"], sign["default"]) == ("toggle", 0, 1, 1)

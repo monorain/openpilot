@@ -59,7 +59,7 @@ Record the value currently shown on the device before changing anything.
 <a id="speed-camera"></a>
 ## 1. Speed cameras
 
-The related settings are `AutoNaviSpeedCtrlMode`, `AutoNaviSpeedCtrlEnd`, `AutoNaviRearCameraHoldDistance`, `AutoNaviSpeedDecelRate`, `AutoNaviSpeedSafetyFactor`, `AutoNaviSpeedLimitOffset`, `AutoNaviCountDownMode`, `VehicleNaviCanControl`, `VehicleNaviSchoolZoneControl`, `VehicleNaviDecelCancel`(`VehicleNaviDecelCancelBox`, `VehicleNaviDecelCancelMobileZone`, `VehicleNaviDecelCancelBump`, `VehicleNaviDecelCancelUnknown`, `VehicleNaviDecelCancelEarlyWarning`), `VehicleNaviSectionAvgControl`, `VehicleSpeedCameraControlMode`, and `VehicleSpeedCameraDistanceTime`.
+The related settings are `AutoNaviSpeedCtrlMode`, `AutoNaviSpeedCtrlEnd`, `AutoNaviRearCameraHoldDistance`, `AutoNaviSpeedDecelRate`, `AutoNaviSpeedSafetyFactor`, `AutoNaviSpeedLimitOffset`, `MobileZoneSpeedLimitOffset`, `AutoNaviCountDownMode`, `VehicleNaviCanControl`, `VehicleNaviSchoolZoneControl`, `VehicleNaviDecelCancel`(`VehicleNaviDecelCancelBox`, `VehicleNaviDecelCancelMobileZone`, `VehicleNaviDecelCancelBump`, `VehicleNaviDecelCancelUnknown`, `VehicleNaviDecelCancelEarlyWarning`), `VehicleNaviSectionAvgControl`, `VehicleSpeedCameraControlMode`, and `VehicleSpeedCameraDistanceTime`.
 
 ### `AutoNaviSpeedCtrlMode`
 
@@ -200,6 +200,12 @@ Below a 50 km/h limit, the offset adds at most 10% of the limit however large it
 | `10` | 33 km/h | 60 km/h | 110 km/h |
 
 The range is -1–20 km/h. It applies to speed and section cameras from stock and external navigation. It does not change the 30 km/h school-zone cap or the speed-bump target, and it is separate from `AutoRoadSpeedLimitOffset` for road limits.
+
+### `MobileZoneSpeedLimitOffset`
+
+An offset only for the mobile enforcement zones announced by the gasoline Casper's stock navigation. The default `-1` keeps the speed-camera target above. From `0` to `20`, the zone target is the limit plus this value; below a 50 km/h limit it also adds at most 10%. With a 60 km/h limit, `10` gives 70 km/h.
+
+It does not apply to fixed, signal, or section cameras or to external navigation. When another camera is in the zone, the lower target wins. The navigation signal does not tell whether the zone is being enforced at that moment.
 
 ### `AutoNaviSpeedCtrlEnd`
 

@@ -171,6 +171,7 @@ _NOT_READ = object()
 
 class CarrotServ:
   autoNaviSpeedLimitOffset = -1  # class defaults for test helpers built with __new__
+  mobileZoneSpeedLimitOffset = -1
   rampMergeSpeedLimit = False
   rampMergeSpeedPercent = 100
 
@@ -377,6 +378,7 @@ class CarrotServ:
     self.vehicleSpeedCameraControlMode = min(3, max(0, self.params.get_int("VehicleSpeedCameraControlMode")))
     self.autoNaviSpeedSafetyFactor = float(self.params.get_int("AutoNaviSpeedSafetyFactor")) * 0.01
     self.autoNaviSpeedLimitOffset = self._get_int_param("AutoNaviSpeedLimitOffset", -1)
+    self.mobileZoneSpeedLimitOffset = min(20, self._get_int_param("MobileZoneSpeedLimitOffset", -1))
     self.autoNaviSpeedDecelRate = float(self.params.get_int("AutoNaviSpeedDecelRate")) * 0.01
     self.autoNaviCountDownMode = self.params.get_int("AutoNaviCountDownMode")
     self.turnSpeedControlMode= self.params.get_int("TurnSpeedControlMode")
@@ -586,6 +588,11 @@ class CarrotServ:
     if self.autoNaviSpeedLimitOffset >= 0:
       return camera_offset_target_kph(limit_kph, self.autoNaviSpeedLimitOffset)
     return limit_kph * self.autoNaviSpeedSafetyFactor
+
+  def _mobile_zone_target_speed(self, limit_kph):
+    if self.mobileZoneSpeedLimitOffset >= 0:
+      return camera_offset_target_kph(limit_kph, self.mobileZoneSpeedLimitOffset)
+    return self._camera_target_speed(limit_kph)  # -1: like every other camera
 
   def _speed_bump_control_active(self, distance):
     return distance > self.autoNaviSpeedBumpEndDistance
@@ -2100,7 +2107,7 @@ class CarrotServ:
       #self.active_carrot = 6
     if CS is not None and self._vehicle_mobile_zone_enabled(CS):
       vehicle_camera_speed = min(vehicle_camera_speed, self.calculate_current_speed(
-        CS.vehicleNaviMobileZoneDistance, self._camera_target_speed(CS.vehicleNaviMobileZoneSpeed),
+        CS.vehicleNaviMobileZoneDistance, self._mobile_zone_target_speed(CS.vehicleNaviMobileZoneSpeed),
         self.autoNaviSpeedCtrlEnd, self.autoNaviSpeedDecelRate))
 
     if vehicle_bump_active:

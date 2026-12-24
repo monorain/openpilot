@@ -61,7 +61,7 @@ Carrot Web 기본값 복원에 쓰이는 `carrot_settings.json`과 Params 최초
 <a id="speed-camera"></a>
 ## 1. 과속카메라
 
-관련 설정은 `AutoNaviSpeedCtrlMode`, `AutoNaviSpeedCtrlEnd`, `AutoNaviRearCameraHoldDistance`, `AutoNaviSpeedDecelRate`, `AutoNaviSpeedSafetyFactor`, `AutoNaviSpeedLimitOffset`, `AutoNaviCountDownMode`, `VehicleNaviCanControl`, `VehicleNaviSchoolZoneControl`, `VehicleNaviDecelCancel`(`VehicleNaviDecelCancelBox`, `VehicleNaviDecelCancelMobileZone`, `VehicleNaviDecelCancelBump`, `VehicleNaviDecelCancelUnknown`, `VehicleNaviDecelCancelEarlyWarning`), `VehicleNaviSectionAvgControl`, `VehicleSpeedCameraControlMode`, `VehicleSpeedCameraDistanceTime`입니다.
+관련 설정은 `AutoNaviSpeedCtrlMode`, `AutoNaviSpeedCtrlEnd`, `AutoNaviRearCameraHoldDistance`, `AutoNaviSpeedDecelRate`, `AutoNaviSpeedSafetyFactor`, `AutoNaviSpeedLimitOffset`, `MobileZoneSpeedLimitOffset`, `AutoNaviCountDownMode`, `VehicleNaviCanControl`, `VehicleNaviSchoolZoneControl`, `VehicleNaviDecelCancel`(`VehicleNaviDecelCancelBox`, `VehicleNaviDecelCancelMobileZone`, `VehicleNaviDecelCancelBump`, `VehicleNaviDecelCancelUnknown`, `VehicleNaviDecelCancelEarlyWarning`), `VehicleNaviSectionAvgControl`, `VehicleSpeedCameraControlMode`, `VehicleSpeedCameraDistanceTime`입니다.
 
 ### `AutoNaviSpeedCtrlMode`
 
@@ -204,6 +204,12 @@ Kia PV5는 순정 내비의 같은 단속 상태·제한속도가 계속 수신�
 | 10 | 33km/h | 60km/h | 110km/h |
 
 범위는 -1~20km/h입니다. 순정·외부 내비의 과속카메라와 구간단속에 같이 적용되며, 어린이보호구역 30km/h 상한과 방지턱 통과 속도는 바꾸지 않습니다. 도로 제한속도용 `AutoRoadSpeedLimitOffset`과는 별개입니다.
+
+### `MobileZoneSpeedLimitOffset`
+
+가솔린 캐스퍼의 순정 내비가 알리는 이동식 단속 구간에만 쓰는 오프셋입니다. 기본값 `-1`은 위의 과속카메라 목표속도를 그대로 사용합니다. `0`~`20`이면 이동식 단속 목표속도를 `제한속도 + 오프셋`으로 계산하며, 제한속도 50km/h 미만에서는 역시 10%까지만 더합니다. 제한 60km/h에서 `10`이면 70km/h입니다.
+
+고정식·신호·구간단속과 외부 내비의 단속 정보에는 적용하지 않습니다. 이동식 단속 구간에 다른 카메라가 함께 있으면 더 낮은 목표속도를 따릅니다. 내비 신호로는 그 순간 실제로 단속 중인지 알 수 없습니다.
 
 ### `AutoNaviSpeedCtrlEnd`
 

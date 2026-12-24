@@ -292,3 +292,25 @@ def test_merge_percent_setting(navigation_update, percent, expected):
   assert update().nRoadLimitSpeed == expected
   CS.speedLimit = 80
   assert update().nRoadLimitSpeed == 80
+
+
+@pytest.mark.parametrize("shared, mobile, zone_kph, target", [
+  (5, -1, 60, 65), (5, 10, 60, 70), (5, 0, 60, 60), (-1, 15, 60, 75), (-1, -1, 60, 60),  # factor 100%
+  (5, 20, 30, 33), (5, 20, 40, 44), (5, 99, 60, 80),
+])
+def test_mobile_zone_has_its_own_offset(navigation_update, shared, mobile, zone_kph, target):
+  _, CS, update = navigation_update
+  update.values.update(AutoNaviSpeedCtrlMode=3, AutoNaviSpeedLimitOffset=shared, MobileZoneSpeedLimitOffset=mobile)
+  CS.vehicleNaviMobileZoneSpeed, CS.vehicleNaviMobileZoneDistance = zone_kph, 1
+  result = update()
+  assert (result.desiredSource, result.desiredSpeed) == ("hda", target)
+
+
+@pytest.mark.parametrize("mobile", [0, 20])
+def test_mobile_zone_offset_leaves_other_cameras_alone(navigation_update, mobile):
+  _, CS, update = navigation_update
+  update.values.update(AutoNaviSpeedCtrlMode=3, AutoNaviSpeedLimitOffset=5, MobileZoneSpeedLimitOffset=mobile)
+  CS.speedLimit, CS.speedLimitDistance = 60, 1
+  assert update().desiredSpeed == 65
+  CS.vehicleNaviMobileZoneSpeed, CS.vehicleNaviMobileZoneDistance = 60, 1
+  assert update().desiredSpeed == min(65, 60 + mobile)  # the lower target wins
