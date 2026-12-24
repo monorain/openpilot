@@ -311,3 +311,40 @@ def test_curves_are_off_by_default_and_for_other_cars(monkeypatch):
 
 def test_missing_curves_do_not_make_can_invalid(monkeypatch):
   assert Car(monkeypatch).parsers[Bus.pt].message_states[CURVES].ignore_alive
+
+
+def ramp_car(monkeypatch):
+  car = Car(monkeypatch)
+  for entry in ("0000003a15200000", "4f03008a32600000"):  # 30 km/h ramp, 80 km/h motorway in 847 m
+    car.send(SEGMENT, bytes.fromhex(entry))
+  return car
+
+
+def test_merge_distance_counts_down_to_the_motorway(monkeypatch):
+  car = ramp_car(monkeypatch)
+  assert car.step().vehicleNaviMergeDistance == 0  # no curves known
+  car.send(CURVES, bend(500, 640))
+  car.send(CURVES, bend(1500, None, 1))
+  assert car.step().vehicleNaviMergeDistance == pytest.approx(847, abs=1)
+  assert car.drive(600).vehicleNaviMergeDistance == pytest.approx(247, abs=1)
+
+
+@pytest.mark.parametrize("radius, clear", [(210, False), (-210, False), (240, True), (None, True)])  # 0.9 x: 189 and 216 m
+def test_merge_distance_waits_for_a_tight_curve(monkeypatch, radius, clear):
+  car = ramp_car(monkeypatch)
+  car.send(CURVES, bend(700, radius))
+  car.send(CURVES, bend(1200, 60, 1))  # on the motorway: does not matter
+  assert (car.drive(690).vehicleNaviMergeDistance > 0) == clear
+  assert car.drive(25).vehicleNaviMergeDistance == pytest.approx(132, abs=1)  # passed
+
+
+def test_merge_distance_ends_with_the_ramp(monkeypatch):
+  car = ramp_car(monkeypatch)
+  car.send(CURVES, bend(1500, None))
+  assert car.drive(860).vehicleNaviMergeDistance == 1  # the limit may switch a little late
+  ret = car.drive(100)
+  assert (ret.vehicleNaviMergeSpeed, ret.vehicleNaviMergeDistance) == (-1, 0)
+  car = ramp_car(monkeypatch)
+  car.send(CURVES, bend(500, 640))
+  car.send(SEGMENT, RESTART)
+  assert car.step().vehicleNaviMergeDistance == 0

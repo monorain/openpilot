@@ -282,6 +282,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"RoadSignSpeedLimit", {PERSISTENT, BOOL, "1"}},
     {"RampMergeSpeedLimit", {PERSISTENT, BOOL, "0"}},
     {"RampMergeSpeedPercent", {PERSISTENT, INT, "100"}},
+    {"RampMergeStartDistance", {PERSISTENT, INT, "0"}},
     {"AutoNaviSpeedBumpTime", {PERSISTENT, INT, "1"}},
     {"AutoNaviSpeedBumpSpeed", {PERSISTENT, INT, "35"}},
     {"AutoNaviSpeedBumpEndDistance", {PERSISTENT, INT, "200"}},

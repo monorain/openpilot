@@ -93,3 +93,29 @@ def test_percent_of_the_way_to_the_motorway_limit(v_ego, percent, expected):
   for speed in (60, 70, 85, 30):  # it does not creep up or down with the car
     assert merge.update(80, 30, OFF, 0, speed, percent) == expected
   assert merge.update(80, 80, OFF, 0, 60, percent) == 0
+
+
+def approach(merge, distance, v_ego=59, start=250, limit=40, motorway=80, percent=50):
+  return merge.update(motorway, limit, OFF, 0, v_ego, percent, distance, start)
+
+
+def test_speeds_up_within_the_start_distance():
+  merge = RampMerge()
+  assert [approach(merge, d) for d in (470, 251)] == [0, 0]
+  assert approach(merge, 250) == 70  # halfway between 59 and 80
+  assert [approach(merge, d, v) for d, v in ((200, 64), (1, 76), (0, 77))] == [70, 70, 70]  # kept, also if a curve appears
+  assert approach(merge, 0, limit=80) == 0
+
+
+@pytest.mark.parametrize("distance, start", [(0, 250), (0, 0), (1, 0), (100, 0)])  # unknown, or switched off
+def test_no_early_speed_up(distance, start):
+  assert approach(RampMerge(), distance, start=start) == 0
+
+
+def test_leaving_for_another_road_ends_the_early_speed_up():
+  merge = RampMerge()
+  assert approach(merge, 200) == 70
+  assert approach(merge, 0, motorway=0) == 0
+  assert approach(merge, 200) == 70
+  assert approach(merge, 0, motorway=0, limit=0) == 40
+  assert approach(merge, 0, motorway=0, limit=0) == 0

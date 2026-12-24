@@ -174,6 +174,7 @@ class CarrotServ:
   mobileZoneSpeedLimitOffset = -1
   rampMergeSpeedLimit = False
   rampMergeSpeedPercent = 100
+  rampMergeStartDistance = 0
 
   def __init__(self):
     self.params = Params()
@@ -402,6 +403,7 @@ class CarrotServ:
     self.autoRoadSpeedLimitOffset = self.params.get_int("AutoRoadSpeedLimitOffset")
     self.rampMergeSpeedLimit = self._get_bool_param("RampMergeSpeedLimit", False)
     self.rampMergeSpeedPercent = min(100, max(10, self._get_int_param("RampMergeSpeedPercent", 100)))
+    self.rampMergeStartDistance = min(500, max(0, self._get_int_param("RampMergeStartDistance", 0)))
 
     # 读取语言设置：优先使用 LanguageSetting，与 UI 保持一致；回退读取可能存在的 "lang"
     try:
@@ -1989,7 +1991,8 @@ class CarrotServ:
       return self.ramp_merge.update(motorway_kph, limit_kph, None, 0)
     lead = sm['radarState'].leadOne
     return self.ramp_merge.update(motorway_kph, limit_kph, sm['modelV2'].meta.laneChangeState,
-                                  lead.vLead * CV.MS_TO_KPH if lead.status else 0, CS.vEgo * CV.MS_TO_KPH, self.rampMergeSpeedPercent)
+                                  lead.vLead * CV.MS_TO_KPH if lead.status else 0, CS.vEgo * CV.MS_TO_KPH, self.rampMergeSpeedPercent,
+                                  getattr(CS, "vehicleNaviMergeDistance", 0), self.rampMergeStartDistance)
 
   def update_navi(self, remote_ip, sm, pm, vturn_speed, coords, distances, route_speed, gps_service, *, carrot_navi=_NOT_READ):
 

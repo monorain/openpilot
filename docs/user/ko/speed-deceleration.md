@@ -267,7 +267,7 @@ Kia PV5는 순정 내비의 같은 단속 상태·제한속도가 계속 수신�
 <a id="road-speed-limit"></a>
 ## 2. 도로 제한속도
 
-관련 설정은 `AutoRoadSpeedLimitOffset`, `AutoRoadSpeedAdjust`, `AutoSpeedUptoRoadSpeedLimit`, `RoadSignSpeedLimit`, `RampMergeSpeedLimit`, `RampMergeSpeedPercent`입니다. 카메라 이벤트 감속과 달리 도로의 현재 제한속도를 크루즈 설정속도 또는 최종 속도 후보에 반영합니다.
+관련 설정은 `AutoRoadSpeedLimitOffset`, `AutoRoadSpeedAdjust`, `AutoSpeedUptoRoadSpeedLimit`, `RoadSignSpeedLimit`, `RampMergeSpeedLimit`, `RampMergeSpeedPercent`, `RampMergeStartDistance`입니다. 카메라 이벤트 감속과 달리 도로의 현재 제한속도를 크루즈 설정속도 또는 최종 속도 후보에 반영합니다.
 
 ### `AutoRoadSpeedLimitOffset`
 
@@ -353,6 +353,14 @@ Kia PV5는 순정 내비의 같은 단속 상태·제한속도가 계속 수신�
     적용 제한속도 = 합류 순간 속도 + (본선 제한속도 - 합류 순간 속도) × 비율
 
 50km/h로 80km/h 본선에 합류하면 `100`은 80, `50`은 65입니다. 합류한 순간의 속도로 한 번 계산하며, 연결로 제한속도보다 높을 때만 사용합니다. `AutoRoadSpeedLimitOffset`은 다른 도로 제한속도와 같이 이 값에 더해집니다. 이미 더 높게 맞춘 설정속도는 낮추지 않습니다. 내비가 본선으로 바뀌면 본선 제한속도를 그대로 사용합니다.
+
+### `RampMergeStartDistance`
+
+본선에 들어가기 전에 미리 속도를 올립니다. 범위는 `0`~`500`m, 기본값은 `0`(꺼짐)이며 `RampMergeSpeedLimit`을 켜야 합니다. 연결로가 제한속도가 더 높은 자동차전용도로로 이어지고 그 시작점까지 이 거리 안이면, 차로 변경을 기다리지 않고 `RampMergeSpeedPercent`만큼 올립니다. 시작점은 `250`을 권합니다.
+
+- 순정 내비가 본선 전에 반지름 200m보다 급한 커브를 알려 주면 그 커브를 지난 뒤에 올리고, 커브 정보가 없으면 올리지 않습니다.
+- 옆 차로의 차는 확인하지 않습니다. 합류할 틈은 직접 확인하고, 필요하면 브레이크를 밟으세요.
+- 내비가 예상한 본선으로 가지 않으면 잠시 빨라질 수 있습니다. 내비가 새 경로를 시작하면 바로 되돌립니다.
 
 ### 세 설정을 함께 보는 예
 

@@ -325,6 +325,14 @@ How far to go when `RampMergeSpeedLimit` notices a merge, from `10` to `100`; `1
 
 Merging at 50 km/h onto an 80 km/h motorway gives 80 with `100` and 65 with `50`. It is calculated once, from the speed at the merge, and used only when it is above the ramp limit. `AutoRoadSpeedLimitOffset` is added to it as to any road limit. A set speed that is already higher is not lowered. Once the navigation switches, the full motorway limit applies.
 
+### `RampMergeStartDistance`
+
+Gains speed before the motorway, from `0` to `500` m; `0` (off) by default. Needs `RampMergeSpeedLimit`. When the ramp leads to a motorway with a higher limit that begins within this distance, `RampMergeSpeedPercent` is applied without waiting for the lane change. `250` is a reasonable start.
+
+- While the stock navigation lists a curve tighter than 200 m radius before the motorway, it waits until that curve is passed. Without curve information it does nothing.
+- It does not check for cars in the next lane. Find the gap yourself and brake when needed.
+- If you do not take the motorway the navigation expects, the car can briefly speed up. A new route from the navigation ends it at once.
+
 <a id="speed-bump"></a>
 ## 3. Speed bumps
 

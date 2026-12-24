@@ -30,6 +30,7 @@ HOLD_BEHIND_M = 30.0     # keep a camera until the car is safely past it
 ROAD_TYPE_MOTORWAY = 2
 ROAD_TYPE_RAMP = 5
 MERGE_AHEAD_M = 1000.0
+MERGE_CURVE_RADIUS_M = 200.0     # recorded merges: above 600 m over the last 250 m of the ramp
 MERGE_HOLD_M = 100.0     # Navi_HU may change to the motorway limit a little later than this position
 LEFT_ROAD_M = 300.0      # recorded: a sign on the new road was confirmed 90-100 m after the road started again
 CURVE_RADIUS_SCALE = 0.9         # driven / reported radius in curves driven fast enough to slow for
@@ -164,6 +165,16 @@ class CasperNaviPreview:
       return 0
     position, road_type, limit = next((road for road in self.roads if road[1] != ROAD_TYPE_RAMP), (0, 0, 0))
     return limit if road_type == ROAD_TYPE_MOTORWAY and position - total_distance <= MERGE_AHEAD_M and limit > ramp[2] else 0
+
+  def merge_distance(self, total_distance):
+    """Distance to the motorway of merge_speed(). 0 without one, while a tight curve is left on the ramp or no curves are known."""
+    if self.merge_speed(total_distance) <= 0 or not self.curves:
+      return 0.0
+    motorway = next(position for position, road_type, _ in self.roads if road_type == ROAD_TYPE_MOTORWAY)
+    if any(curvature is not None and abs(curvature) * MERGE_CURVE_RADIUS_M > 1 and end > total_distance and start < motorway
+           for start, (end, curvature, _) in self.curves.items()):
+      return 0.0
+    return max(1.0, motorway - total_distance)
 
   def mobile_zone(self, total_distance, lead_m_per_kph):
     """(limit, distance) of the mobile zone to slow down for now, or (0, 0). Lowest limit first, then the nearest."""

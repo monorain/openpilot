@@ -317,7 +317,8 @@
                 "AutoSpeedUptoRoadSpeedLimit",
                 "RoadSignSpeedLimit",
                 "RampMergeSpeedLimit",
-                "RampMergeSpeedPercent"
+                "RampMergeSpeedPercent",
+                "RampMergeStartDistance"
               ]
             },
             {
@@ -4920,7 +4921,7 @@
       "name": "RampMergeSpeedLimit",
       "title": "합류 시 본선 제한속도 미리 적용",
       "descr": "연결로에서 차로 변경을 마치고 앞차가 연결로 제한속도보다 20km/h 이상 빠르면, 순정 내비가 바뀌기 전에 본선 제한속도를 적용함.\n설정속도가 오를 수 있으며 합류를 잘못 판단할 수 있음.\n가솔린 캐스퍼 전용.",
-      "related": ["RampMergeSpeedPercent", "AutoRoadSpeedAdjust", "AutoSpeedUptoRoadSpeedLimit"],
+      "related": ["RampMergeSpeedPercent", "RampMergeStartDistance", "AutoRoadSpeedAdjust", "AutoSpeedUptoRoadSpeedLimit"],
       "risk": "high",
       "egroup": "SPEED",
       "etitle": "Use Motorway Limit After Merging",
@@ -4939,7 +4940,7 @@
       "name": "RampMergeSpeedPercent",
       "title": "합류 시 속도 상승 비율(100%)",
       "descr": "합류한 순간의 속도와 본선 제한속도의 차이 중 미리 올릴 비율임.\n100: 본선 제한속도\n50: 두 속도의 중간값(50과 80이면 65)\n내비가 본선으로 바뀌면 본선 제한속도를 그대로 사용함.",
-      "related": ["RampMergeSpeedLimit", "AutoRoadSpeedLimitOffset"],
+      "related": ["RampMergeSpeedLimit", "RampMergeStartDistance", "AutoRoadSpeedLimitOffset"],
       "egroup": "SPEED",
       "etitle": "Merge Speed Increase(100%)",
       "edescr": "Share of the gap between the speed at the merge and the motorway limit that is applied early.\n100: The motorway limit\n50: Halfway (50 and 80 give 65)\nThe full motorway limit applies once the navigation switches.",
@@ -4950,6 +4951,25 @@
       "max": 100,
       "default": 100,
       "unit": 10
+    },
+    {
+      "group": "감속제어",
+      "name": "RampMergeStartDistance",
+      "title": "합류 전 미리 가속 시작 거리(0m)",
+      "descr": "본선이 이 거리 안으로 가까워지면 차로 변경 전에 합류 시 속도 상승 비율만큼 올림.\n0: 사용 안 함, 차로 변경 후에만 올림\n250: 본선 250m 앞부터\n본선 전에 급한 커브가 남아 있으면 올리지 않음.\n옆 차로의 차는 확인하지 않으므로 직접 확인하세요.\n가솔린 캐스퍼 전용.",
+      "related": ["RampMergeSpeedLimit", "RampMergeSpeedPercent"],
+      "egroup": "SPEED",
+      "etitle": "Speed Up Before the Merge(0 m)",
+      "edescr": "Within this distance of the motorway, apply the merge speed increase before the lane change.\n0: Off, only after the lane change\n250: From 250 m before the motorway\nWaits while a tight curve is left on the ramp.\nIt does not check for cars in the next lane; look yourself.\nGasoline Casper only.",
+      "cgroup": "速度控制",
+      "ctitle": "汇入前提前加速距离(0m)",
+      "cdescr": "距主路在此距离内时，变道前即按汇入时提速比例提速。\n0：关闭，仅在变道后提速\n250：距主路 250 米起\n匝道上仍有急弯时不提速。\n不会检查相邻车道的车辆，请自行确认。\n仅限汽油版 Casper。",
+      "min": 0,
+      "max": 500,
+      "default": 0,
+      "unit": 10,
+      "display_unit": "distanceM",
+      "risk": "high"
     },
     {
       "group": "화면",

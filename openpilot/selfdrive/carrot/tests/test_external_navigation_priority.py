@@ -294,6 +294,20 @@ def test_merge_percent_setting(navigation_update, percent, expected):
   assert update().nRoadLimitSpeed == 80
 
 
+@pytest.mark.parametrize("enabled, start, external, expected", [
+  (1, 250, False, 70), (1, 240, False, 40), (1, 0, False, 40), (0, 250, False, 40), (1, 250, True, 40), (1, -5, False, 40),
+])
+def test_merge_start_distance(navigation_update, enabled, start, external, expected):
+  serv, CS, update = navigation_update
+  update.values.update(RampMergeSpeedLimit=enabled, RampMergeSpeedPercent=50, RampMergeStartDistance=start)
+  serv.active_count = 80 if external else 0
+  serv.nRoadLimitSpeed = 40
+  CS.speedLimit, CS.vehicleNaviMergeSpeed, CS.vehicleNaviMergeDistance, CS.vEgo = 40, 80, 245., 59 / 3.6
+  meta = SimpleNamespace(laneChangeState=log.LaneChangeState.off)
+  update.sm.update(modelV2=SimpleNamespace(meta=meta), radarState=SimpleNamespace(leadOne=SimpleNamespace(status=False, vLead=0.)))
+  assert update().nRoadLimitSpeed == expected
+
+
 @pytest.mark.parametrize("shared, mobile, zone_kph, target", [
   (5, -1, 60, 65), (5, 10, 60, 70), (5, 0, 60, 60), (-1, 15, 60, 75), (-1, -1, 60, 60),  # factor 100%
   (5, 20, 30, 33), (5, 20, 40, 44), (5, 99, 60, 80),

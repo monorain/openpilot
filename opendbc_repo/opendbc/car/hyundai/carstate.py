@@ -1083,6 +1083,7 @@ class CarState(CarStateBase):
         self.totalDistance, self.vehicleSpeedCameraDistanceTime)
       ret.vehicleNaviMergeSpeed = self.casper_navi.merge_speed(self.totalDistance)
       self.casper_navi.update_curves(cp, self.totalDistance, self._decode_hyundai_navi_curvature)
+      ret.vehicleNaviMergeDistance = self.casper_navi.merge_distance(self.totalDistance)
       if self.casper_curve_enabled:
         curve = self.casper_navi.curve(self.totalDistance, self._casper_curve_target, self.vehicleNaviCurveDecelRate, self.vehicleNaviCurveControlEnd)
         if curve is not None:
