@@ -1,12 +1,21 @@
-"""Vehicle trial: restart a stopped gasoline Casper by briefly sending "cruise off".
+"""Vehicle trial: restart a stopped gasoline Casper that ignores the acceleration request.
 
 With StopReq=0 the ESC holds the car, but it can ignore the later acceleration request: recorded +0.67 m/s^2 for 0.8 s without any
 engine torque, then torque within 0.1 s of a similar request after a touch of the accelerator. On another gasoline Casper
 (boglefire's fork of ajouatom/openpilot#520) switching cruise off for about 0.55 s and on again released it, while changing
 ACCMode alone, StopReq, comfort bands or a stronger request did not.
 
-openpilot stays engaged. Only the SCC messages are those of a cancelled cruise for off_time, so the car may roll meanwhile.
+CRUISE_OFF: the SCC messages are those of a cancelled cruise for the pulse, so the car may roll meanwhile.
+STOP_REQ: cruise stays on. StopReq=1 with the deceleration that held the stop, then StopReq=0 with the acceleration request. Recorded
+twice on this car: after 0.10-0.12 s of StopReq=1 the brakes released 0.24-0.44 s later and engine torque followed, but both times
+right after engaging. Not known to work after a longer stop. StopReq=1 for 1-2 s released the brakes by itself, hence the short pulse.
+
+openpilot stays engaged in both.
 """
+
+OFF = 0
+CRUISE_OFF = 1
+STOP_REQ = 2
 
 DT = 0.02                   # SCC messages go out at 50 Hz
 STANDSTILL_MS = 0.1
@@ -18,6 +27,7 @@ LEAD_GONE_M = 0.5
 WAIT_S = 0.5                # give the ESC this long to follow the acceleration request by itself
 RESUME_ACCEL = 0.3          # first request after the pulse, then at most RESUME_JERK
 RESUME_JERK = 1.0
+HOLD_ACCEL = -0.5            # with StopReq=1 when no deceleration has held this stop yet
 
 
 class CancelledJerk:
@@ -36,6 +46,8 @@ class CasperRestart:
     self.used = False
     self.wait = 0.0
     self.off = 0.0
+    self.pulse = OFF
+    self.hold_accel = HOLD_ACCEL
     self.resume_accel = None
     self._forget_lead()
 
@@ -58,11 +70,17 @@ class CasperRestart:
     self.lead_stopped_at = min(self.lead_stopped_at, distance)
     return distance - self.lead_stopped_at >= LEAD_GONE_M and rel_speed >= LEAD_STEADY_MS
 
-  def update(self, off_time, engaged, driver, v_ego, stopping, accel, lead):
-    """(send cruise off, acceleration to send). driver: any pedal, cruise button or hold. lead: (visible, distance, relative speed)."""
-    if off_time <= 0 or not engaged or v_ego > REARM_MS:
+  def _pulse(self):
+    return self.pulse, self.hold_accel if self.pulse == STOP_REQ else 0.0
+
+  def update(self, method, pulse_time, engaged, driver, v_ego, stopping, accel, lead):
+    """(OFF, CRUISE_OFF or STOP_REQ to send now, acceleration to send). driver: any pedal, cruise button or hold. lead: (visible, distance, relative speed)."""
+    if method not in (CRUISE_OFF, STOP_REQ) or pulse_time <= 0 or not engaged or v_ego > REARM_MS:
       self.reset()
-      return False, accel
+      return OFF, accel
+
+    if stopping and accel < 0:
+      self.hold_accel = accel
 
     departing = self._lead_departing(*lead)
     standstill = v_ego < STANDSTILL_MS
@@ -73,19 +91,20 @@ class CasperRestart:
     if self.off > 0:
       self.off = self.off - DT if wanted else 0.0
       if self.off > DT / 2:
-        return True, 0.0
+        return self._pulse()
       self.off = 0.0
       self.resume_accel = RESUME_ACCEL if wanted else None
     elif not self.used:
       self.wait = self.wait + DT if wanted else 0.0
       if self.wait >= WAIT_S:
         self.used = True
-        self.off = off_time
-        return True, 0.0
+        self.off = pulse_time
+        self.pulse = method
+        return self._pulse()
 
     if self.resume_accel is not None:
       if accel <= self.resume_accel:
         self.resume_accel = None
       else:
         accel, self.resume_accel = self.resume_accel, self.resume_accel + RESUME_JERK * DT
-    return False, accel
+    return OFF, accel

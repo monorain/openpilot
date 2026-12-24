@@ -450,7 +450,9 @@
                 "StoppingAccel",
                 "VEgoStopping",
                 "AChangeCostStarting",
-                "CasperRestartPulse"
+                "CasperRestartMode",
+                "CasperRestartPulse",
+                "CasperRestartStopReqPulse"
               ]
             },
             {
@@ -4276,20 +4278,75 @@
     },
     {
       "group": "주행튜닝",
-      "name": "CasperRestartPulse",
-      "title": "[시험] 정차 후 재출발 크루즈 껐다 켜기x0.01초(0)",
-      "descr": "앞차가 출발했는데 차가 움직이지 않으면 차에 보내는 크루즈 신호를 설정한 시간만큼 껐다 켬.\n0: 사용 안 함\n55: 0.55초(권장 시험값)\n꺼진 동안 제동이 풀려 차가 밀릴 수 있으므로 브레이크를 밟을 준비를 해야 함.\n가솔린 캐스퍼 전용.",
+      "name": "CasperRestartMode",
+      "title": "[시험] 정차 후 재출발 방식(0)",
+      "descr": "앞차가 출발했는데 차가 움직이지 않을 때 쓸 방법을 고름.\n0: 사용 안 함\n1: 크루즈 신호를 잠깐 껐다 켬\n2: 크루즈는 유지하고 StopReq를 잠깐 1로 보낸 뒤 가속 요청\n바꾸면 재부팅 없이 바로 적용됨.\n제동이 풀려 차가 밀릴 수 있으므로 브레이크를 밟을 준비를 해야 함.\n가솔린 캐스퍼 전용.",
+      "related": ["CasperRestartPulse", "CasperRestartStopReqPulse"],
       "risk": "high",
       "egroup": "LONG",
-      "etitle": "[Trial] Restart Cruise Off/On x0.01s(0)",
-      "edescr": "When the car ahead leaves but this car does not move, sends cruise off for this time, then on again.\n0: Off\n55: 0.55 s (suggested trial value)\nBraking may be released meanwhile and the car may roll. Be ready to brake.\nGasoline Casper only.",
+      "etitle": "[Trial] Restart Method After a Stop(0)",
+      "edescr": "What to do when the car ahead leaves but this car does not move.\n0: Off\n1: Send cruise off briefly, then on again\n2: Keep cruise on, send StopReq=1 briefly, then request acceleration\nTakes effect at once, without a reboot.\nBraking may be released and the car may roll. Be ready to brake.\nGasoline Casper only.",
       "cgroup": "纵向控制",
-      "ctitle": "[试验] 停车后重新起步 巡航关再开 x0.01秒(0)",
-      "cdescr": "前车已起步而本车不动时，按设定时间向车辆发送巡航关闭信号后再开启。\n0: 不使用\n55: 0.55 秒（建议试验值）\n关闭期间制动可能释放，车辆可能溜动，请随时准备踩刹车。\n仅限汽油版 Casper。",
+      "ctitle": "[试验] 停车后重新起步方式(0)",
+      "cdescr": "前车已起步而本车不动时采用的方法。\n0: 不使用\n1: 短暂关闭巡航信号后再开启\n2: 保持巡航，短暂发送 StopReq=1 后请求加速\n更改后立即生效，无需重启。\n制动可能释放，车辆可能溜动，请随时准备踩刹车。\n仅限汽油版 Casper。",
       "min": 0,
-      "max": 100,
+      "max": 2,
       "default": 0,
+      "unit": 1,
+      "control": "select",
+      "options": {
+        "ko": [
+          "사용 안 함",
+          "크루즈 껐다 켜기",
+          "StopReq 펄스"
+        ],
+        "en": [
+          "Off",
+          "Cruise off/on",
+          "StopReq pulse"
+        ],
+        "zh": [
+          "不使用",
+          "巡航关再开",
+          "StopReq 脉冲"
+        ]
+      }
+    },
+    {
+      "group": "주행튜닝",
+      "name": "CasperRestartPulse",
+      "title": "[시험] 재출발 방식 1: 크루즈 끄는 시간x0.01초(55)",
+      "descr": "재출발 방식이 1일 때 크루즈 신호를 꺼 두는 시간임.\n55: 0.55초(권장 시험값)\n길수록 제동이 풀린 채 차가 더 밀릴 수 있음.\n가솔린 캐스퍼 전용.",
+      "related": ["CasperRestartMode"],
+      "risk": "high",
+      "egroup": "LONG",
+      "etitle": "[Trial] Restart Method 1: Cruise Off Time x0.01s(55)",
+      "edescr": "How long cruise off is sent with restart method 1.\n55: 0.55 s (suggested trial value)\nLonger values may let the car roll further without braking.\nGasoline Casper only.",
+      "cgroup": "纵向控制",
+      "ctitle": "[试验] 起步方式 1：巡航关闭时间 x0.01秒(55)",
+      "cdescr": "起步方式为 1 时，发送巡航关闭信号的时间。\n55: 0.55 秒（建议试验值）\n时间越长，车辆在无制动时可能溜动越远。\n仅限汽油版 Casper。",
+      "min": 5,
+      "max": 100,
+      "default": 55,
       "unit": 5
+    },
+    {
+      "group": "주행튜닝",
+      "name": "CasperRestartStopReqPulse",
+      "title": "[시험] 재출발 방식 2: StopReq 시간x0.01초(10)",
+      "descr": "재출발 방식이 2일 때 가속 요청 전에 StopReq=1을 보내는 시간임.\n10: 0.10초(이 차에서 출발한 기록과 같은 값)\n반응이 없으면 20으로 올려 시험함.\n가솔린 캐스퍼 전용.",
+      "related": ["CasperRestartMode"],
+      "risk": "high",
+      "egroup": "LONG",
+      "etitle": "[Trial] Restart Method 2: StopReq Time x0.01s(10)",
+      "edescr": "How long StopReq=1 is sent before the acceleration request with restart method 2.\n10: 0.10 s (as in recorded starts of this car)\nTry 20 if the car does not respond.\nGasoline Casper only.",
+      "cgroup": "纵向控制",
+      "ctitle": "[试验] 起步方式 2：StopReq 时间 x0.01秒(10)",
+      "cdescr": "起步方式为 2 时，请求加速前发送 StopReq=1 的时间。\n10: 0.10 秒（与本车成功起步的记录相同）\n如无反应，可提高到 20 再试。\n仅限汽油版 Casper。",
+      "min": 4,
+      "max": 50,
+      "default": 10,
+      "unit": 2
     },
     {
       "group": "가속설정",

@@ -140,9 +140,16 @@ Changes apply within about one second, including while driving. Stronger output 
 
 The description above concerns upstream control. The final CANFD request override is described below.
 
-### `CasperRestartPulse` · Restart trial
+### `CasperRestartMode` · Restart trial
 
-A trial for the gasoline Casper only; the default `0` is off. When the car ahead has left and acceleration is requested but the car stays stopped, the cruise signals sent to the car are switched off for this time (×0.01 s) and on again. `55` (0.55 s) is the suggested trial value. openpilot stays engaged, so there is no disengage sound.
+A trial for the gasoline Casper only; the default `0` is off. It selects what to do when the car ahead has left and acceleration is requested but the car stays stopped. A change takes effect at once, without a reboot.
+
+| Value | Method | Time setting (×0.01 s) |
+|---|---|---|
+| `1` | Sends cruise off briefly, then on again. | `CasperRestartPulse`, suggested trial value `55` (0.55 s) |
+| `2` | Keeps cruise on, briefly sends `StopReq=1` with the deceleration that held the stop, then requests acceleration. | `CasperRestartStopReqPulse`, default `10` (0.10 s); try `20` if the car does not respond |
+
+Method 2 follows two recorded starts of this car, both right after cruise was engaged. It is not known to work after a longer stop. openpilot stays engaged with both, so there is no disengage sound.
 
 It acts once per stop, after all of these have held for 0.5 s:
 
@@ -150,9 +157,9 @@ It acts once per stop, after all of these have held for 0.5 s:
 - Acceleration is requested while the car is fully stopped.
 - No pedal or cruise button is pressed, and neither soft hold nor auto hold is active.
 
-If a condition fails or the car moves while the signals are off, normal signals return at once. It does nothing at a light without a car ahead.
+If a condition fails or the car moves meanwhile, normal signals return at once. It does nothing at a light without a car ahead.
 
-**Caution:** Braking may be released meanwhile: the car can roll forward on level ground or back on a slope, and it can start as soon as cruise is on again. Test on level ground with nobody behind, ready to brake.
+**Caution:** Braking may be released: the car can roll forward on level ground or back on a slope, and it can start as soon as the signals end. Test on level ground with nobody behind, ready to brake.
 
 <a id="canfd-stopping"></a>
 ### CANFD stopping control

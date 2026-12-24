@@ -181,7 +181,8 @@ def use_casper_decel_stop(CS, enabled, stopping, acc_mode, accel):
   return bool(CS.CP.carFingerprint == CAR.HYUNDAI_CASPER and enabled and stopping and
               acc_mode == 1 and accel < 0 and not CS.out.brakePressed)
 
-def create_acc_commands_scc(packer, enabled, accel, jerk, idx, hud_control, set_speed, stopping, long_override, suppress_casper_ev_fca, CS, soft_hold_mode):
+def create_acc_commands_scc(packer, enabled, accel, jerk, idx, hud_control, set_speed, stopping, long_override, suppress_casper_ev_fca, CS, soft_hold_mode,
+                            force_stop_req=False):
   from opendbc.car.hyundai.carcontroller import HyundaiJerk
   cruise_available = CS.out.cruiseState.available
   if CS.paddle_button_prev > 0:
@@ -236,7 +237,7 @@ def create_acc_commands_scc(packer, enabled, accel, jerk, idx, hud_control, set_
   if CS.scc12 is not None:
     values = copy.copy(CS.scc12)
     values["ACCMode"] = scc12_acc_mode #2 if enabled and long_override else 1 if long_enabled else 0
-    values["StopReq"] = 0 if use_casper_decel_stop(CS, enabled, stopping, scc12_acc_mode, accel) else stop_req
+    values["StopReq"] = 1 if force_stop_req and scc12_acc_mode == 1 else 0 if use_casper_decel_stop(CS, enabled, stopping, scc12_acc_mode, accel) else stop_req
     values["aReqRaw"] = accel
     values["aReqValue"] = accel
     values["ACCFailInfo"] = 0

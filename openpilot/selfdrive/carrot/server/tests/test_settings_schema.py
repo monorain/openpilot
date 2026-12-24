@@ -210,6 +210,19 @@ def test_ramp_merge_start_distance_is_off_by_default(settings, params):
   assert limits.index("RampMergeStartDistance") == limits.index("RampMergeSpeedPercent") + 1
 
 
+def test_casper_restart_method_is_off_by_default_with_separate_times(settings, params):
+  by_name = {p["name"]: p for p in params}
+  mode = by_name["CasperRestartMode"]
+  assert (mode["min"], mode["max"], mode["default"], mode["control"], mode["risk"]) == (0, 2, 0, "select", "high")
+  registry = PARAMS_KEYS_PATH.read_text(encoding="utf-8")
+  for name, limits in (("CasperRestartMode", (0, 2, 0)), ("CasperRestartPulse", (5, 100, 55)), ("CasperRestartStopReqPulse", (4, 50, 10))):
+    assert (by_name[name]["min"], by_name[name]["max"], by_name[name]["default"]) == limits
+    assert f'{{"{name}", {{PERSISTENT, INT, "{limits[2]}"}}}}' in registry
+  assert any(
+    group.get("params", [])[-3:] == ["CasperRestartMode", "CasperRestartPulse", "CasperRestartStopReqPulse"]
+    for category in settings["menu"] for parent in category["groups"] for group in parent.get("groups", []))
+
+
 def test_onnx_vision_toggle_uses_existing_runtime_flag_and_first_steering_section(settings, params):
   by_name = {p["name"]: p for p in params}
   vision = by_name["ShareData"]

@@ -8,7 +8,7 @@ from opendbc.car import Bus, CanData, DT_CTRL, apply_driver_steer_torque_limits,
 from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.hyundai import hyundaicanfd, hyundaican
 from opendbc.car.hyundai.carstate import CarState
-from opendbc.car.hyundai.casper_restart import CancelledJerk, CasperRestart
+from opendbc.car.hyundai.casper_restart import CRUISE_OFF, STOP_REQ, CancelledJerk, CasperRestart
 from opendbc.car.hyundai.stopping import CanfdStopping
 from opendbc.car.hyundai.steering_handover import SteeringHandover
 from opendbc.car.carlog import carlog
@@ -227,7 +227,8 @@ class CarController(CarControllerBase):
     self.blinking_frame = int(1.0 / DT_CTRL)
     self.soft_hold_mode = 2
     self.casper_restart = CasperRestart() if CP.carFingerprint == CAR.HYUNDAI_CASPER else None
-    self.casper_restart_off_time = 0.0
+    self.casper_restart_mode = 0
+    self.casper_restart_time = 0.0
     self.blinker_control = False
     self.kick_output_ready = False  # card owns the shared USB/BLE/native output lease
     self.blinker_kick_mode = 1  # CanfdBlinkerKickMode: 0 only after an ack; anything else (a stored 2/3 too) is 1, piggyback
@@ -351,7 +352,7 @@ class CarController(CarControllerBase):
     driver = bool(not CC.longActive or CS.out.gasPressed or CS.out.brakePressed or CC.cruiseControl.override or CS.out.brakeHoldActive or
                   CS.softHoldActive > 0 or CS.cruise_buttons[-1] != 0)
     lead = (hud_control.leadVisible, hud_control.leadDistance, hud_control.leadRelSpeed)
-    return self.casper_restart.update(self.casper_restart_off_time, CC.enabled, driver, CS.out.vEgo, stopping, accel, lead)
+    return self.casper_restart.update(self.casper_restart_mode, self.casper_restart_time, CC.enabled, driver, CS.out.vEgo, stopping, accel, lead)
 
   def update(self, CC, CS, now_nanos):
     self.runtime_timing.reset()
@@ -400,7 +401,11 @@ class CarController(CarControllerBase):
 
       self.soft_hold_mode = 1 if params.get_int("AutoCruiseControl") > 1 else 2
       if self.casper_restart is not None:
-        self.casper_restart_off_time = min(100, max(0, params.get_int("CasperRestartPulse"))) * 0.01
+        self.casper_restart_mode = params.get_int("CasperRestartMode")
+        if self.casper_restart_mode == STOP_REQ:
+          self.casper_restart_time = min(50, max(4, params.get_int("CasperRestartStopReqPulse"))) * 0.01
+        else:
+          self.casper_restart_time = min(100, max(5, params.get_int("CasperRestartPulse"))) * 0.01
       # CANFD_BLINKER_KICK: set at fingerprint time only for verified SPAS/stalk protocol on the camera-SCC harness, and panda admits the Kick
       # ids only with it. The setting can still switch the Kick off mid-drive; switching it on waits for the next start.
       self.blinker_control = (any(cfg.safetyParam & HyundaiSafetyFlags.CANFD_BLINKER_KICK for cfg in self.CP.safetyConfigs)
@@ -772,14 +777,15 @@ class CarController(CarControllerBase):
         #jerk = 3.0 if actuators.longControlState == LongCtrlState.pid else 1.0
         use_fca = self.CP.flags & HyundaiFlags.USE_FCA.value
         if camera_scc:
-          enabled, scc_accel, jerk = CC.enabled, accel, self.hyundai_jerk
+          enabled, scc_accel, jerk, restart = CC.enabled, accel, self.hyundai_jerk, 0
           if self.casper_restart is not None:
-            restarting, scc_accel = self._casper_restart(CC, CS, hud_control, stopping, accel)
-            if restarting:
+            restart, scc_accel = self._casper_restart(CC, CS, hud_control, stopping, accel)
+            if restart == CRUISE_OFF:
               enabled, jerk = False, CancelledJerk
           can_sends.extend(hyundaican.create_acc_commands_scc(self.packer, enabled, scc_accel, jerk, int(self.frame / 2),
                                                           hud_control, set_speed_in_units, stopping,
-                                                          CC.cruiseControl.override, casper_ev, CS, self.soft_hold_mode))
+                                                          CC.cruiseControl.override, casper_ev, CS, self.soft_hold_mode,
+                                                          force_stop_req=restart == STOP_REQ))
         else:
           can_sends.extend(hyundaican.create_acc_commands(self.packer, CC.enabled, accel, self.hyundai_jerk, int(self.frame / 2),
                                                 hud_control, set_speed_in_units, stopping,
