@@ -153,3 +153,74 @@ def test_missing_previews_do_not_make_can_invalid(monkeypatch):
   car = Car(monkeypatch)
   states = car.parsers[Bus.pt].message_states
   assert states[SEGMENT].ignore_alive and states[PREVIEW].ignore_alive
+
+
+def test_recorded_ramp_counts_as_leaving_the_road_until_the_motorway(monkeypatch):
+  car = Car(monkeypatch)
+  car.send(SEGMENT, bytes.fromhex("ce07000531000000"))  # same road, next entry 1998 m ahead
+  assert not car.cs.casper_navi.left_road(car.cs.totalDistance)
+  for entry in ("0000803a15000100", "0000003a15200000", "0101003a25400000", "4f03008a32600000", "5405008a22000000"):
+    car.send(SEGMENT, bytes.fromhex(entry))
+  assert [(round(p), t, v) for p, t, v in car.cs.casper_navi.roads] == [(0, 5, 30), (257, 5, 30), (847, 2, 80), (1364, 2, 80)]
+  for meters, left in ((299, True), (500, True), (45, True), (5, False), (500, False)):
+    car.drive(meters)
+    assert car.cs.casper_navi.left_road(car.cs.totalDistance) is left
+
+
+def test_turn_into_another_road_counts_for_300_m(monkeypatch):
+  car = Car(monkeypatch)
+  assert not car.cs.casper_navi.left_road(car.cs.totalDistance)
+  car.send(SEGMENT, RESTART)
+  car.drive(299)
+  assert car.cs.casper_navi.left_road(car.cs.totalDistance)
+  car.drive(3)
+  assert not car.cs.casper_navi.left_road(car.cs.totalDistance)
+
+
+def test_leaving_the_road_drops_the_ramp_that_was_ahead(monkeypatch):
+  car = Car(monkeypatch)
+  for entry in ("9001003a25400000", "bc02003a25600000"):  # ramps 400 and 700 m ahead
+    car.send(SEGMENT, bytes.fromhex(entry))
+  car.drive(100)
+  car.send(SEGMENT, RESTART)  # turned into an ordinary road before them
+  car.drive(400)
+  assert not car.cs.casper_navi.left_road(car.cs.totalDistance)
+
+
+def test_recorded_ramp_reports_the_motorway_limit_until_just_past_its_start(monkeypatch):
+  car = Car(monkeypatch)
+  merge_speed = lambda: car.cs.casper_navi.merge_speed(car.cs.totalDistance)  # noqa: E731
+  assert merge_speed() == 0
+  for entry in ("0000803a15000100", "0000003a15200000", "0101003a25400000"):
+    car.send(SEGMENT, bytes.fromhex(entry))
+  assert merge_speed() == 0  # the motorway is not known yet
+  car.send(SEGMENT, bytes.fromhex("4f03008a32600000"))
+  for meters, speed in ((1, 80), (800, 80), (140, 80), (10, -1)):  # begins after 847 m
+    car.drive(meters)
+    assert merge_speed() == speed
+  car.send(SEGMENT, RESTART)
+  assert merge_speed() == 0
+
+
+@pytest.mark.parametrize("entries", [
+  ("0000003a15200000", "4f03008a31600000"),                      # leads to an ordinary road
+  ("0000003a15200000", "0101003121400000", "4f03008a32600000"),  # an ordinary road in between
+  ("0000008a15200000", "4f03008a32600000"),                      # the motorway limit is not higher
+  ("0000000a15200000", "4f03008a32600000"),                      # unknown ramp limit
+  ("0000003a15200000", "0a04008a32600000"),                      # still 1034 m away
+  ("0000003111200000", "4f03008a32600000"),                      # not on a ramp
+])
+def test_no_motorway_limit_for_other_roads(monkeypatch, entries):
+  car = Car(monkeypatch)
+  for entry in entries:
+    car.send(SEGMENT, bytes.fromhex(entry))
+  assert car.cs.casper_navi.merge_speed(car.cs.totalDistance) == 0
+
+
+def test_new_route_drops_the_motorway_ahead(monkeypatch):
+  car = Car(monkeypatch)
+  for entry in ("0000003a15200000", "4f03008a32600000"):
+    car.send(SEGMENT, bytes.fromhex(entry))
+  assert car.cs.casper_navi.merge_speed(car.cs.totalDistance) == 80
+  car.send(SEGMENT, bytes.fromhex("0000003a15600000"))
+  assert car.cs.casper_navi.merge_speed(car.cs.totalDistance) == 0

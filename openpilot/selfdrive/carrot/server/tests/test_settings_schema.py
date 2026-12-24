@@ -171,6 +171,15 @@ def test_road_sign_limit_is_a_toggle_next_to_the_road_limit(settings, params):
   assert sign["name"] in limits["params"]
 
 
+def test_ramp_merge_limit_is_an_opt_in_toggle(settings, params):
+  merge = next(p for p in params if p["name"] == "RampMergeSpeedLimit")
+  assert (merge["control"], merge["min"], merge["max"], merge["default"], merge["risk"]) == ("toggle", 0, 1, 0, "high")
+  assert '{"RampMergeSpeedLimit", {PERSISTENT, BOOL, "0"}}' in PARAMS_KEYS_PATH.read_text(encoding="utf-8")
+  driving = next(category for category in settings["menu"] if category["id"] == "DRIVING")
+  speed = next(group for group in driving["groups"] if group["id"] == "SPEED")
+  assert merge["name"] in next(group for group in speed["groups"] if group["id"] == "SPEED_LIMIT")["params"]
+
+
 def test_onnx_vision_toggle_uses_existing_runtime_flag_and_first_steering_section(settings, params):
   by_name = {p["name"]: p for p in params}
   vision = by_name["ShareData"]

@@ -333,6 +333,7 @@ struct CarState {
   vehicleNaviMobileZoneSpeed @150 :Float32; # limit of the stock-navigation mobile enforcement zone being approached, kph (0 none)
   vehicleNaviMobileZoneDistance @151 :Float32; # distance to that zone, m; held at 1 just past it
   speedLimitFromSign @152 :Bool; # speedLimit was read from a road sign by the stock camera: it may lower the set speed, never raise it
+  vehicleNaviMergeSpeed @153 :Float32; # on a stock-navigation ramp: limit of the motorway it leads to within 1 km, kph; -1 on a motorway, 0 otherwise
 
   struct VehicleNaviExitPoint {
     source @0 :UInt8; # 1 stub (0x09A/0x4B5 branch point), 2 taper (0x094 ptype 16 lane zone start)

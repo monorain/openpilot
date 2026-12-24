@@ -25,6 +25,7 @@ from openpilot.common.gps import get_gps_location_service
 from openpilot.selfdrive.carrot.gps_sources import GPSSources
 from openpilot.selfdrive.carrot.signal_road_policy import ROAD_TIMEOUT, navi_motorway
 from openpilot.selfdrive.carrot.carrot_navi_control import CarrotNaviControl, parse_carrot_navi_control
+from openpilot.selfdrive.carrot.ramp_merge import RampMerge
 from openpilot.selfdrive.navigation.vehicle_navi_route import read_ramp_status, read_turn_status, turn_side
 
 STOCK_ROUNDABOUT_GUIDANCE = {
@@ -169,7 +170,8 @@ _NOT_READ = object()
 
 
 class CarrotServ:
-  autoNaviSpeedLimitOffset = -1  # class default for test helpers built with __new__
+  autoNaviSpeedLimitOffset = -1  # class defaults for test helpers built with __new__
+  rampMergeSpeedLimit = False
 
   def __init__(self):
     self.params = Params()
@@ -178,6 +180,7 @@ class CarrotServ:
     self.nRoadLimitSpeed = 30
     self.nRoadLimitSpeed_last = 30
     self.nRoadLimitSpeed_counter = 0
+    self.ramp_merge = RampMerge()
 
     self.active_carrot = 0     ## 1: CarrotMan Active, 2: sdi active , 3: speed decel active, 4: section active, 5: bump active, 6: speed limit active
     self.active_count = 0
@@ -394,6 +397,7 @@ class CarrotServ:
     self.autoCurveSpeedLowerLimit = int(self.params.get("AutoCurveSpeedLowerLimit"))
     self.is_metric = self.params.get_bool("IsMetric")
     self.autoRoadSpeedLimitOffset = self.params.get_int("AutoRoadSpeedLimitOffset")
+    self.rampMergeSpeedLimit = self._get_bool_param("RampMergeSpeedLimit", False)
 
     # 读取语言设置：优先使用 LanguageSetting，与 UI 保持一致；回退读取可能存在的 "lang"
     try:
@@ -1969,6 +1973,15 @@ class CarrotServ:
         self.xSpdDist = distance
         self.xSpdType = xSpdType
 
+  def _ramp_merge_speed(self, CS, sm):
+    motorway_kph = getattr(CS, "vehicleNaviMergeSpeed", 0)
+    limit_kph = 0 if CS is None or getattr(CS, "speedLimitFromSign", False) else CS.speedLimit
+    if motorway_kph <= 0:
+      return self.ramp_merge.update(motorway_kph, limit_kph, None, 0)
+    lead = sm['radarState'].leadOne
+    return self.ramp_merge.update(motorway_kph, limit_kph, sm['modelV2'].meta.laneChangeState,
+                                  lead.vLead * CV.MS_TO_KPH if lead.status else 0)
+
   def update_navi(self, remote_ip, sm, pm, vturn_speed, coords, distances, route_speed, gps_service, *, carrot_navi=_NOT_READ):
 
     self.debugText = ""
@@ -2004,10 +2017,14 @@ class CarrotServ:
       self.active_kisa_count = 0
     navigation_source_changed = self._update_navigation_source()
     # A limit the stock camera read from a road sign only fills in: any navigation app or KISA limit wins.
-    sign_ignored = getattr(CS, "speedLimitFromSign", False) and (
-      self.active_count > 0 or self.active_kisa_count > 0 or getattr(self, "mapbox_nav_active", False))
+    other_navigation = self.active_count > 0 or self.active_kisa_count > 0 or getattr(self, "mapbox_nav_active", False)
+    sign_ignored = getattr(CS, "speedLimitFromSign", False) and other_navigation
     if not self.external_navigation_active and CS is not None and CS.speedLimit > 0 and not sign_ignored:
       self.nRoadLimitSpeed = CS.speedLimit
+    if self.rampMergeSpeedLimit and not self.external_navigation_active and not other_navigation:
+      self.nRoadLimitSpeed = self._ramp_merge_speed(CS, sm) or self.nRoadLimitSpeed
+    elif self.rampMergeSpeedLimit:
+      self.ramp_merge.reset()
     road_speed_limit_changed = self.nRoadLimitSpeed != self.nRoadLimitSpeed_last
     self.nRoadLimitSpeed_last = self.nRoadLimitSpeed
     if self.active_kisa_count > 0:

@@ -2,12 +2,17 @@ from types import SimpleNamespace
 
 import pytest
 
+from opendbc.can import CANPacker
 from opendbc.car import Bus
 from opendbc.car.hyundai import carstate, hyundaicanfd, interface
 from opendbc.car.hyundai.interface import CarInterface
 from opendbc.car.hyundai.values import CAR
 
-NAVI_HU, LKAS12 = 0x544, 0x53E
+NAVI_HU, LKAS12, SEGMENT = 0x544, 0x53E, 0x40A
+# Recorded navigation road entries: the next road 1998 m ahead, a turn into another road, a motorway ramp.
+SAME_ROAD = "ce07000531000000"
+TURNED_OFF = "0000000521600000"
+RAMP = "0000003a15200000"
 
 
 def navi_hu(speed=0, camera=False):
@@ -30,19 +35,28 @@ class Car:
     cp = CarInterface.get_params(car, fingerprint, [], False, False, False)
     self.cs = carstate.CarState(cp)
     self.parsers = self.cs.get_can_parsers(cp)
+    self.packer = CANPacker("hyundai_kia_generic")
     self.frame = 0
     self.drive(1)  # messages are registered on first use
 
-  def drive(self, meters, sign=None, navi=0, camera=False, addinfo=0):
+  def drive(self, meters, sign=None, navi=0, camera=False, addinfo=0, road=None, yaw=0.0, blinker=False):
     for _ in range(round(meters * 2)):  # 0.5 m per 10 ms frame; the sign message comes at 10 Hz
       self.frame += 1
       self.cs.totalDistance += 0.5
       now = self.frame * 10_000_000
-      self.parsers[Bus.pt].update([(now, [(NAVI_HU, navi_hu(navi, camera), 0)])])
+      car = [(NAVI_HU, navi_hu(navi, camera), 0), self.packer.make_can_msg("ESP12", 0, {"YAW_RATE": yaw}),
+             self.packer.make_can_msg("CGW1", 0, {"CF_Gway_TurnSigRh": blinker})]
+      if road:
+        car.append((SEGMENT, bytes.fromhex(road), 0))
+        road = None
+      self.parsers[Bus.pt].update([(now, car)])
       messages = [(LKAS12, lkas12(sign, addinfo), 2)] if sign is not None and self.frame % 10 == 0 else []
       self.parsers[Bus.cam].update([(now, messages)])
       ret = self.cs.update(self.parsers)
     return ret.speedLimit, ret.speedLimitFromSign, ret.speedLimitDistance > 0
+
+  def lead(self, kph):  # the test car stands still, so the relative speed is the lead's speed
+    self.cs.scc11 = {"ACC_ObjStatus": kph is not None, "ACC_ObjRelSpd": (kph or 0) / 3.6}
 
 
 NONE = (0, False, False)
@@ -100,3 +114,87 @@ def test_other_cars_are_unchanged(monkeypatch):
   car = Car(monkeypatch, car=CAR.HYUNDAI_SONATA)
   assert car.cs.casper_sign is None
   assert car.drive(200, sign=50) == NONE
+
+
+SIGN_40 = (40, True, False)
+SIGN_60 = (60, True, False)
+
+
+def test_sign_of_the_road_below_is_ignored(monkeypatch):
+  # Recorded: 60, then 40 only 73 m later while driving straight on past an exit, no blinker.
+  car = Car(monkeypatch)
+  assert car.drive(300, sign=60, road=SAME_ROAD) == SIGN_60
+  assert car.drive(120, sign=0) == NONE
+  assert car.drive(73, sign=60) == NONE
+  assert car.drive(300, sign=40) == NONE
+  assert car.drive(50, sign=0) == NONE
+  assert car.drive(110, sign=40) == SIGN_40  # a second sign on this road counts
+
+
+@pytest.mark.parametrize("road", [TURNED_OFF, RAMP])
+def test_same_signs_count_after_leaving_the_road(monkeypatch, road):
+  car = Car(monkeypatch)
+  car.drive(300, sign=60, road=SAME_ROAD)
+  car.drive(73, sign=0)
+  car.drive(73, sign=60)
+  assert car.drive(110, sign=40, road=road) == SIGN_40
+  assert car.drive(400, sign=40) == SIGN_40  # not withdrawn later
+
+
+def test_navigation_may_notice_the_exit_late(monkeypatch):
+  car = Car(monkeypatch)
+  car.drive(73, sign=60, road=SAME_ROAD)
+  assert car.drive(120, sign=40) == NONE
+  assert car.drive(5, sign=40, road=TURNED_OFF) == SIGN_40
+
+
+def test_turn_with_blinker_is_leaving_the_road(monkeypatch):
+  car = Car(monkeypatch)
+  car.drive(50, sign=60)
+  car.drive(40, sign=60, yaw=-40, blinker=True)  # 0.8 s, 32 degrees
+  assert car.drive(120, sign=40) == SIGN_40
+
+
+@pytest.mark.parametrize("yaw, blinker", [(40, False), (10, True)])
+def test_bend_and_lane_change_stay_on_the_road(monkeypatch, yaw, blinker):
+  car = Car(monkeypatch)
+  car.drive(50, sign=60)
+  car.drive(40, sign=60, yaw=yaw, blinker=blinker)
+  assert car.drive(120, sign=40) == NONE
+
+
+@pytest.mark.parametrize("sign, lead, used", [(40, 71, False), (40, 60, False), (40, 59, True), (40, None, True), (50, 90, True)])
+def test_traffic_ahead_can_contradict_a_much_lower_sign(monkeypatch, sign, lead, used):
+  car = Car(monkeypatch)
+  assert car.drive(120, sign=60, road=SAME_ROAD) == SIGN_60
+  car.drive(50, sign=0)
+  car.lead(lead)
+  assert car.drive(120, sign=sign) == ((sign, True, False) if used else NONE)
+
+
+def test_traffic_is_compared_with_the_last_navigation_limit_too(monkeypatch):
+  car = Car(monkeypatch)
+  car.drive(20, navi=80, sign=0)
+  car.lead(85)
+  assert car.drive(120, sign=60) == NONE
+  assert car.drive(5, sign=60, road=RAMP) == SIGN_60
+
+
+def test_decision_does_not_flicker_with_the_lead(monkeypatch):
+  car = Car(monkeypatch)
+  car.drive(120, sign=60)
+  car.drive(50, sign=0)
+  car.lead(71)
+  assert car.drive(120, sign=40) == NONE
+  car.lead(20)  # traffic stops at a light: the misread sign must not come back
+  assert car.drive(100, sign=40) == NONE
+  car.drive(20, sign=0)
+  assert car.drive(120, sign=40) == SIGN_40
+  car.lead(71)
+  assert car.drive(100, sign=40) == SIGN_40
+
+
+def test_first_sign_needs_no_earlier_limit(monkeypatch):
+  car = Car(monkeypatch)
+  car.lead(90)
+  assert car.drive(120, sign=40) == SIGN_40

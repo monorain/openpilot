@@ -3,6 +3,7 @@ import math
 
 import pytest
 
+from openpilot.cereal import log
 from openpilot.selfdrive.carrot import carrot_serv
 from openpilot.selfdrive.carrot.tests.test_vehicle_speed_camera_control import _car_state
 
@@ -56,6 +57,7 @@ def navigation_update(monkeypatch):
     serv.update_navi("", sm, pm, 200., [], [], 200., "gpsLocationExternal")
     return sent["carrotMan"].carrotMan
 
+  update.sm, update.values = sm, values
   return serv, CS, update
 
 
@@ -251,3 +253,26 @@ def test_sign_limit_only_fills_in_for_navigation(navigation_update, source):
   if source == "none":
     CS.speedLimit, CS.speedLimitFromSign = 80, False
     assert update().nRoadLimitSpeed == 80
+
+
+@pytest.mark.parametrize("source, enabled", [("none", True), ("none", False), ("app", True), ("kisa", True), ("mapbox", True)])
+def test_motorway_limit_after_a_merge(navigation_update, source, enabled):
+  serv, CS, update = navigation_update
+  if enabled:
+    update.values["RampMergeSpeedLimit"] = 1
+  serv.active_count = 200 if source == "app" else 0
+  serv.active_kisa_count = 200 if source == "kisa" else 0
+  serv.mapbox_nav_active = source == "mapbox"
+  CS.speedLimit, CS.vehicleNaviMergeSpeed = 30, 80
+  state = log.LaneChangeState
+  meta, lead = SimpleNamespace(laneChangeState=state.laneChangeFinishing), SimpleNamespace(status=True, vLead=59 / 3.6)
+  update.sm.update(modelV2=SimpleNamespace(meta=meta), radarState=SimpleNamespace(leadOne=lead))
+  for _ in range(30):
+    result = update()
+  assert result.nRoadLimitSpeed == 30
+  meta.laneChangeState = state.off
+  result = update()
+  assert result.nRoadLimitSpeed == (80 if enabled and source == "none" else 30)
+  assert result.desiredSpeed == 200
+  CS.vehicleNaviMergeSpeed = CS.speedLimit = 0  # left for a road without a limit
+  assert update().nRoadLimitSpeed == 30

@@ -292,10 +292,24 @@ Gasoline Casper only; on by default. On roads where the stock navigation sends n
 
 - A limit from the stock or an external navigation always wins.
 - A sign counts only after the same value has lasted 100 m. Only multiples of 10 from 30 to 120 km/h are accepted, and a sign read together with an extra plate is ignored.
+- A sign at least 20 km/h lower may belong to a side road or the road below. While the car stays on its road, it is ignored until it ends if it replaced another sign within 100 m, or if the car ahead is at least 20 km/h faster than it.
+- The car counts as having left its road when the stock navigation started its road again within the last 300 m, on a ramp, or after a turn of 25° or more with the blinker on. The sign is used then.
 - A sign never raises the set speed by itself. A higher sign gives back at most the set speed from before signs lowered it, and not after you change the set speed by button or accelerator.
 - It never starts speed-camera slowing.
 
-The camera can read a sign on a side road or miss one. Follow the actual road limit, not the displayed value.
+The camera can read a sign on a side road or miss one, and the check above can be wrong. Follow the actual road limit, not the displayed value.
+
+### `RampMergeSpeedLimit`
+
+Gasoline Casper only; off by default. The stock navigation map can keep the ramp for a while after the car has merged. With this on, the motorway limit is used as the road limit before the navigation switches when all of these hold:
+
+- The stock navigation has the car on a ramp, with a motorway with a higher limit within 1 km.
+- openpilot finished a lane change.
+- Within 5 s after it, the car ahead is at least 20 km/h faster than the ramp limit for at least 1 s.
+
+A new route or another limit from the navigation ends it at once, and it does nothing while an external navigation is active. Without a car ahead, or when the ramp continues as its own lane, the limit changes with the navigation as before.
+
+`AutoRoadSpeedAdjust` and `AutoSpeedUptoRoadSpeedLimit` can then raise the set speed. A lane change within the ramp behind a fast car can be mistaken for a merge.
 
 <a id="speed-bump"></a>
 ## 3. Speed bumps

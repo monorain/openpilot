@@ -296,3 +296,31 @@ def test_navigation_app_limit_is_not_mistaken_for_a_sign():
   helper = make_sign(75)
   speed = feed(helper, 75, 50, sign=True)
   assert feed(helper, speed, 80, sign=False, stock=False, live=True) == 95
+
+
+def merge(helper, speed, stock, limit_in_use, frames=300):
+  CS = SimpleNamespace(speedLimit=stock, speedLimitFromSign=False, vehicleNaviMergeSpeed=80)
+  helper._road_limit_live, helper.nRoadLimitSpeed = False, limit_in_use
+  for _ in range(frames):
+    helper._update_limit_source(CS)
+    helper._speed_up_limit = helper._live_road_limit(CS)
+    speed = helper._auto_speed_up(speed)
+  return speed
+
+
+@pytest.mark.parametrize("adjust, before, ramp, after", [(-.01, 95, 45, 95), (.5, 85, 57.5, 85)])
+def test_merge_limit_works_like_the_navigation_limit(adjust, before, ramp, after):
+  helper = make_sign(before, limit=80, adjust=adjust)
+  helper._sign_limit = 80  # an earlier 80 sign must not turn the motorway limit into a sign limit
+  assert merge(helper, before, 30, 30, frames=3000) == pytest.approx(ramp)
+  assert merge(helper, ramp, 30, 80) == pytest.approx(after)
+  assert merge(helper, 70, 30, 80) == 70  # the driver's later choice stays
+  assert merge(helper, 70, 80, 80) == 70  # also when the navigation switches
+
+
+def test_ramp_limit_in_use_is_not_a_merge():
+  helper = make_sign(45, limit=30)
+  assert merge(helper, 45, 30, 30) == 45
+  assert helper._speed_up_limit == 30
+  merge(helper, 45, 0, 80, frames=1)  # nothing reported now: an old 80 is not live
+  assert helper._speed_up_limit == 0

@@ -923,7 +923,7 @@ class VCruiseCarrot:
     stock, sign = getattr(CS, 'speedLimit', 0), bool(getattr(CS, 'speedLimitFromSign', False))
     if stock > 0 and sign:
       self._sign_limit = stock
-    if self._road_limit_live:
+    if self._road_limit_live or self._merged(CS):
       self._limit_from_sign = False
     elif stock > 0 and stock == self.nRoadLimitSpeed:
       self._limit_from_sign = sign
@@ -931,12 +931,15 @@ class VCruiseCarrot:
       self._limit_from_sign = 0 < self._sign_limit == self.nRoadLimitSpeed
     self._limit_source_kph = self.nRoadLimitSpeed
 
+  def _merged(self, CS):  # carrot_serv already uses the motorway limit while the car still reports the ramp's
+    return getattr(CS, 'speedLimit', 0) > 0 and 0 < getattr(CS, 'vehicleNaviMergeSpeed', 0) == self.nRoadLimitSpeed
+
   def _live_road_limit(self, CS):
     # carrot_serv keeps its last limit (boot 30, or an old road's) when the stock navigation sends 0. Trust it only while
     # a source is live: the car reports a limit this cycle (carrot_serv copies CS.speedLimit), or the navigation app / KISA.
     if self.nRoadLimitSpeed <= 0:
       return 0
-    if self._road_limit_live:
+    if self._road_limit_live or self._merged(CS):
       return self.nRoadLimitSpeed
     if self._limit_from_sign or getattr(CS, 'speedLimitFromSign', False):  # a misread sign must not speed the car up
       return 0

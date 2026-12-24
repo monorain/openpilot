@@ -1,0 +1,82 @@
+import pytest
+
+from openpilot.cereal import log
+from openpilot.selfdrive.carrot.ramp_merge import DECIDE_FRAMES, LEAD_FRAMES, RampMerge
+
+S = log.LaneChangeState
+OFF, PRE, STARTING, FINISHING = S.off, S.preLaneChange, S.laneChangeStarting, S.laneChangeFinishing
+
+
+def run(merge, frames, state=OFF, lead=0, limit=30, motorway=80):
+  for _ in range(frames):
+    result = merge.update(motorway, limit, state, lead)
+  return result
+
+
+def change_lane(merge, lead, **kwargs):
+  assert run(merge, 60, STARTING, lead, **kwargs) == 0
+  assert run(merge, 30, FINISHING, lead, **kwargs) == 0
+
+
+@pytest.mark.parametrize("after", [OFF, PRE])  # the blinker may still be on
+def test_merge_behind_fast_traffic_uses_the_motorway_limit(after):
+  merge = RampMerge()
+  change_lane(merge, 59)
+  assert run(merge, 1, after, 59) == 80
+  assert run(merge, 700) == 80  # kept without a lead, until the navigation switches
+  assert run(merge, 1, limit=0) == 80
+  assert run(merge, 1, limit=80) == 0
+  assert run(merge, 100, lead=70) == 0
+
+
+@pytest.mark.parametrize("lead", [0, 15, 49])
+def test_slow_or_no_traffic_is_not_a_merge(lead):
+  merge = RampMerge()
+  change_lane(merge, lead)
+  assert run(merge, 200, lead=lead) == 0
+
+
+def test_lane_change_must_finish():
+  merge = RampMerge()
+  run(merge, 60, STARTING, 59)
+  assert run(merge, 200, OFF, 59) == 0  # cancelled, as on the recorded exit
+
+
+def test_fast_traffic_alone_is_not_a_merge():
+  assert run(RampMerge(), 400, OFF, 90) == 0
+
+
+def test_lead_must_be_fast_for_a_second_soon_after_the_lane_change():
+  merge = RampMerge()
+  change_lane(merge, 0)
+  assert run(merge, LEAD_FRAMES - 1, lead=59) == 0
+  assert run(merge, 1, lead=40) == 0
+  assert run(merge, LEAD_FRAMES, lead=59) == 80
+  merge = RampMerge()
+  change_lane(merge, 0)
+  run(merge, DECIDE_FRAMES)
+  assert run(merge, 400, lead=59) == 0
+
+
+@pytest.mark.parametrize("event", [{"motorway": 0}, {"limit": 40}])
+def test_new_route_or_limit_ends_it(event):
+  merge = RampMerge()
+  change_lane(merge, 59)
+  assert run(merge, 1, lead=59) == 80
+  assert run(merge, 1, lead=59, **event) == 0
+  assert run(merge, 400, lead=90) == 0
+
+
+@pytest.mark.parametrize("motorway, expected", [(0, 30), (-1, 0)])
+def test_without_a_reported_limit_only_leaving_goes_back_to_the_ramp_limit(motorway, expected):
+  merge = RampMerge()
+  change_lane(merge, 59)
+  assert run(merge, 1, lead=59) == 80
+  assert run(merge, 1, limit=0, motorway=motorway) == expected
+  assert run(merge, 1, limit=0, motorway=motorway) == 0
+
+
+def test_unknown_ramp_limit_is_not_used():
+  merge = RampMerge()
+  change_lane(merge, 90, limit=0)
+  assert run(merge, 200, lead=90, limit=0) == 0

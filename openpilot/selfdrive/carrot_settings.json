@@ -314,7 +314,8 @@
                 "AutoRoadSpeedLimitOffset",
                 "AutoRoadSpeedAdjust",
                 "AutoSpeedUptoRoadSpeedLimit",
-                "RoadSignSpeedLimit"
+                "RoadSignSpeedLimit",
+                "RampMergeSpeedLimit"
               ]
             },
             {
@@ -4870,6 +4871,25 @@
       "min": 0,
       "max": 1,
       "default": 1,
+      "unit": 1,
+      "control": "toggle"
+    },
+    {
+      "group": "감속제어",
+      "name": "RampMergeSpeedLimit",
+      "title": "합류 시 본선 제한속도 미리 적용",
+      "descr": "연결로에서 차로 변경을 마치고 앞차가 연결로 제한속도보다 20km/h 이상 빠르면, 순정 내비가 바뀌기 전에 본선 제한속도를 적용함.\n설정속도가 오를 수 있으며 합류를 잘못 판단할 수 있음.\n가솔린 캐스퍼 전용.",
+      "related": ["AutoRoadSpeedAdjust", "AutoSpeedUptoRoadSpeedLimit"],
+      "risk": "high",
+      "egroup": "SPEED",
+      "etitle": "Use Motorway Limit After Merging",
+      "edescr": "On a ramp, after a finished lane change with the car ahead at least 20 km/h above the ramp limit, use the motorway limit before the stock navigation switches.\nIt can raise the set speed, and a merge can be misjudged.\nGasoline Casper only.",
+      "cgroup": "速度控制",
+      "ctitle": "汇入后提前使用主路限速",
+      "cdescr": "在匝道上完成变道，且前车比匝道限速快 20km/h 以上时，在原车导航切换之前使用主路限速。\n可能提高设定车速，也可能误判汇入。\n仅限汽油版 Casper。",
+      "min": 0,
+      "max": 1,
+      "default": 0,
       "unit": 1,
       "control": "toggle"
     },

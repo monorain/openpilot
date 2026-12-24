@@ -10,7 +10,7 @@ from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.carlog import carlog
 from opendbc.car.hyundai.hyundaicanfd import CanBus
 from opendbc.car.hyundai.casper_navi import NAVI_PREVIEW_MSG, NAVI_SEGMENT_MSG, CasperNaviPreview
-from opendbc.car.hyundai.casper_sign import SIGN_MSG, CasperSignLimit
+from opendbc.car.hyundai.casper_sign import SIGN_MSG, CasperSignLimit, TurnWatch
 from opendbc.car.hyundai.casper_scc import CasperSccMonitor
 from opendbc.car.hyundai.navi_speedcam import SpeedcamPolicy
 from opendbc.car.hyundai.navi_turn import NaviTurn
@@ -307,6 +307,7 @@ class CarState(CarStateBase):
   speedcamLimitOffset = -1  # class defaults for test helpers built with __new__
   casper_navi = None
   casper_sign = None
+  casper_turn = None
 
   def __init__(self, CP):
     super().__init__(CP)
@@ -506,6 +507,7 @@ class CarState(CarStateBase):
     self.speedLimitDistance = 0
     self.casper_navi = CasperNaviPreview() if CP.carFingerprint == CAR.HYUNDAI_CASPER else None
     self.casper_sign = CasperSignLimit() if CP.carFingerprint == CAR.HYUNDAI_CASPER else None
+    self.casper_turn = TurnWatch() if CP.carFingerprint == CAR.HYUNDAI_CASPER else None
     self.casper_sign_enabled = self.casper_sign is not None and self.op_params.get_bool("RoadSignSpeedLimit")
     distance_time_tenths = self.op_params.get_int("VehicleSpeedCameraDistanceTime")
     self.vehicleSpeedCameraDistanceTime = self._vehicle_speed_camera_distance_time(distance_time_tenths)
@@ -1061,18 +1063,24 @@ class CarState(CarStateBase):
       ret.speedLimitDistance = 0
       speed_limit_cam = False
 
+    if self.casper_navi is not None:
+      self.casper_navi.update(cp, self.totalDistance)
     if self.casper_sign is not None:
-      sign_limit = self.casper_sign.update(cp_cam, self.totalDistance)
+      self.casper_turn.update(self.totalDistance, ret.yawRate, ret.leftBlinker or ret.rightBlinker)
+      left_road = self.casper_navi.left_road(self.totalDistance) or self.casper_turn.turned()
+      lead_kph = 0.0
+      if self.scc11 is not None and self.scc11["ACC_ObjStatus"]:
+        lead_kph = (ret.vEgo + self.scc11["ACC_ObjRelSpd"]) * CV.MS_TO_KPH
+      sign_limit = self.casper_sign.update(cp_cam, self.totalDistance, left_road, lead_kph, int(ret.speedLimit))
       if self.casper_sign_enabled and sign_limit > 0 and ret.speedLimit == 0 and not speed_limit_cam:
         ret.speedLimit = sign_limit
         ret.speedLimitFromSign = True
-    if self.casper_navi is not None:
-      self.casper_navi.update(cp, self.totalDistance)
     self.update_speed_limit(ret, speed_limit_cam)
     if self.casper_navi is not None:
       # Mobile zones raise no Navi_HU warning. carrot_serv applies them when AutoNaviSpeedCtrlMode is 3.
       ret.vehicleNaviMobileZoneSpeed, ret.vehicleNaviMobileZoneDistance = self.casper_navi.mobile_zone(
         self.totalDistance, self.vehicleSpeedCameraDistanceTime)
+      ret.vehicleNaviMergeSpeed = self.casper_navi.merge_speed(self.totalDistance)
 
     if prev_main_buttons == 0 and self.main_buttons[-1] != 0:
       self.main_enabled = not self.main_enabled
