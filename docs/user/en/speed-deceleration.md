@@ -378,7 +378,7 @@ A valid stock-navigation curve calculation may still be displayed with control o
 
 **Gasoline Casper:** the classic CAN stock navigation lists curves on every road, so the car also slows on ordinary roads. It needs `VehicleNaviCurveControl` and, because this navigation does not tell whether a destination is set, `VehicleNaviCurveMppControl`. The ramp and junction settings do not apply.
 
-- The navigation reports curves gentler than they are; their radius is scaled by 0.75. If slowing is too weak, lower `VehicleNaviCurveSpeedFactor`.
+- The navigation reports curves gentler than they are; their radius is scaled by 0.9. If slowing is too weak, lower `VehicleNaviCurveSpeedFactor`; if it is too strong, raise it.
 - Only curves announced at least 50 m ahead are used. Taking another road than the navigation expects can cause wrong or missing slowing.
 - With curve control off, no calculated speed is shown either.
 

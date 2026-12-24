@@ -12,8 +12,8 @@ takes an exit. Their road type sits where the CAN FD 0x4B9 has it; 5 was seen on
 The limit in the entry matched the Navi_HU limit on that road in 99.5% of 8467 samples.
 
 0x40B lists the curvature of the road ahead about every 10 m, up to 2 km, with the fields of the CAN FD 0x4BA message. Over 57 km
-all 20 curves below 250 m radius driven faster than 30 km/h were listed, their tightest point mostly within 30 m, but with a radius
-1.33 times the driven one (median).
+all 20 curves below 250 m radius driven faster than 30 km/h were listed, their tightest point mostly within 30 m, but with too
+large a radius: the driven one was 0.73 of it in all 52 curves below 300 m (median), 0.86 in the 14 driven at 60 km/h or more.
 """
 
 from opendbc.car.hyundai.navi_speedcam import KIND_MOBILE_ZONE, decode_camera_profile
@@ -32,7 +32,7 @@ ROAD_TYPE_RAMP = 5
 MERGE_AHEAD_M = 1000.0
 MERGE_HOLD_M = 100.0     # Navi_HU may change to the motorway limit a little later than this position
 LEFT_ROAD_M = 300.0      # recorded: a sign on the new road was confirmed 90-100 m after the road started again
-CURVE_RADIUS_SCALE = 0.75        # driven / reported radius
+CURVE_RADIUS_SCALE = 0.9         # driven / reported radius in curves driven fast enough to slow for
 CURVE_POINT_M = 4.0              # a report this close to an earlier one replaces it
 CURVE_MIN_SPAN_M = 10.0
 CURVE_MIN_NOTICE_M = 50.0        # recorded: a curve that appeared right at the car was not on the road driven

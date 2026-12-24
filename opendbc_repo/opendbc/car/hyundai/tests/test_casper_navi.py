@@ -251,8 +251,8 @@ def test_recorded_curve_is_decoded(monkeypatch):
   car.send(CURVES, bytes.fromhex("b90700055a042000"))
   assert curve(car.drive(1000)) == (False, 0, 0)  # further than the look-ahead
   ret = car.drive(477)
-  assert curve(ret) == (True, 500, 131)
-  assert ret.vehicleNaviCurveSpeed == pytest.approx(59, abs=1)
+  assert curve(ret) == (True, 500, 157)
+  assert ret.vehicleNaviCurveSpeed == pytest.approx(65, abs=1)
   assert ret.vehicleNaviCurveRouteState == 0 and not ret.vehicleNaviCurveRoadAllowed  # not a motorway
 
 
@@ -260,9 +260,9 @@ def test_curve_holds_through_its_end(monkeypatch):
   car = curve_car(monkeypatch)
   for i, (offset, radius) in enumerate([(300, 400), (310, 150), (320, 400), (330, None)]):
     car.send(CURVES, bend(offset, radius, i % 4))
-  assert curve(car.drive(200)) == (True, 110, 111)
-  assert curve(car.drive(112)) == (True, 0, 111)
-  assert curve(car.drive(12)) == (True, 0, 299)
+  assert curve(car.drive(200)) == (True, 110, 133)
+  assert curve(car.drive(112)) == (True, 0, 133)
+  assert curve(car.drive(12)) == (True, 0, 359)
   assert curve(car.drive(12)) == (False, 0, 0)
 
 
@@ -270,8 +270,8 @@ def test_right_curve_and_nearer_gentler_curve(monkeypatch):
   car = curve_car(monkeypatch)
   car.send(CURVES, bend(100, 400))
   car.send(CURVES, bend(700, -60, 1))
-  assert curve(car.drive(20)) == (True, 80, 299)  # the sharp one still leaves room
-  assert curve(car.drive(300)) == (True, 380, -46)
+  assert curve(car.drive(20)) == (True, 80, 359)  # the sharp one still leaves room
+  assert curve(car.drive(300)) == (True, 380, -55)
 
 
 @pytest.mark.parametrize("message", [bend(300, 100, path=1), bend(300, 100, kind=16), bend(300, None), bend(8191, 100), bend(30, 100)], ids=str)
@@ -290,7 +290,7 @@ def test_restarted_path(monkeypatch):
   car.send(CURVES, bend(25, -100))                   # appears right at the car, other direction
   assert curve(car.drive(5)) == (False, 0, 0)
   car.send(CURVES, bend(20, 100, 1))                 # the curve that was announced long before
-  assert curve(car.drive(5)) == (True, 15, 74)
+  assert curve(car.drive(5)) == (True, 15, 89)
 
 
 def test_new_report_replaces_the_old_one(monkeypatch):
@@ -298,7 +298,7 @@ def test_new_report_replaces_the_old_one(monkeypatch):
   car.send(CURVES, bend(300, 60))
   car.drive(100)
   car.send(CURVES, bend(201, 500, 1))
-  assert curve(car.drive(20)) == (True, 181, 376)
+  assert curve(car.drive(20)) == (True, 181, 451)
 
 
 def test_curves_are_off_by_default_and_for_other_cars(monkeypatch):
