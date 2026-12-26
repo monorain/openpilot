@@ -10,7 +10,7 @@ from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.carlog import carlog
 from opendbc.car.hyundai.hyundaicanfd import CanBus
 from opendbc.car.hyundai.casper_navi import NAVI_CURVE_MSG, NAVI_PREVIEW_MSG, NAVI_SEGMENT_MSG, CasperNaviPreview
-from opendbc.car.hyundai.casper_sign import SIGN_MSG, CasperSignLimit, TurnWatch
+from opendbc.car.hyundai.casper_sign import SIGN_MSG, CasperSignLimit, NaviRaiseCheck, TurnWatch
 from opendbc.car.hyundai.casper_scc import CasperSccMonitor
 from opendbc.car.hyundai.navi_speedcam import SpeedcamPolicy
 from opendbc.car.hyundai.navi_turn import NaviTurn
@@ -509,6 +509,7 @@ class CarState(CarStateBase):
     self.casper_navi = CasperNaviPreview() if CP.carFingerprint == CAR.HYUNDAI_CASPER else None
     self.casper_sign = CasperSignLimit() if CP.carFingerprint == CAR.HYUNDAI_CASPER else None
     self.casper_turn = TurnWatch() if CP.carFingerprint == CAR.HYUNDAI_CASPER else None
+    self.casper_navi_raise = NaviRaiseCheck()
     self.casper_sign_enabled = self.casper_sign is not None and self.op_params.get_bool("RoadSignSpeedLimit")
     distance_time_tenths = self.op_params.get_int("VehicleSpeedCameraDistanceTime")
     self.vehicleSpeedCameraDistanceTime = self._vehicle_speed_camera_distance_time(distance_time_tenths)
@@ -1073,7 +1074,17 @@ class CarState(CarStateBase):
       if self.scc11 is not None and self.scc11["ACC_ObjStatus"]:
         lead_kph = (ret.vEgo + self.scc11["ACC_ObjRelSpd"]) * CV.MS_TO_KPH
       sign_limit = self.casper_sign.update(cp_cam, self.totalDistance, left_road, lead_kph, int(ret.speedLimit))
-      if self.casper_sign_enabled and sign_limit > 0 and ret.speedLimit == 0 and not speed_limit_cam:
+      if self.casper_sign_enabled:
+        kept_sign, sign_limit = self.casper_navi_raise.update(self.totalDistance, self.casper_sign.speed, self.casper_sign.since, sign_limit,
+                                                             int(ret.speedLimit), left_road, ret.vEgo * CV.MS_TO_KPH)
+      else:
+        self.casper_navi_raise, kept_sign = NaviRaiseCheck(), 0
+      if kept_sign > 0 and ret.speedLimit > 0:
+        # During a camera warning speedLimit is the camera's: carrot_serv then keeps the road limit it already has.
+        ret.speedLimitFromSign = True
+        if not speed_limit_cam:
+          ret.speedLimit = kept_sign
+      elif self.casper_sign_enabled and sign_limit > 0 and ret.speedLimit == 0 and not speed_limit_cam:
         ret.speedLimit = sign_limit
         ret.speedLimitFromSign = True
     self.update_speed_limit(ret, speed_limit_cam)

@@ -342,3 +342,21 @@ def test_partial_merge_limit_follows_a_close_lead_up_to_the_limit():
   helper = make_sign(51, limit=30)
   helper.v_lead_kph, helper.d_rel = 90, 20
   assert merge(helper, 51, 30, 65) == 65
+
+
+@pytest.mark.parametrize("adjust", [-.01, .5, 1.])
+def test_kept_sign_raises_neither_the_set_speed_nor_resume(adjust):
+  # The stock navigation jumps to 80 and the car keeps reporting the sign's 50, also around a camera warning for 80.
+  helper = make_sign(62, limit=60, adjust=adjust, offset=12)
+  helper.v_lead_kph, helper.d_rel = 90, 30
+  speed = feed(helper, 62, 50, sign=True)
+  assert speed <= 62
+  assert feed(helper, speed, 80, sign=True, limit_in_use=50) == speed
+  assert feed(helper, speed, 50, sign=True) == speed
+  assert helper._v_cruise_kph_at_brake <= 62
+
+
+def test_navigation_raises_once_the_kept_sign_ends():
+  helper = make_sign(62, limit=60, offset=12)
+  speed = feed(helper, 62, 50, sign=True)
+  assert feed(helper, speed, 80, sign=False) == 92

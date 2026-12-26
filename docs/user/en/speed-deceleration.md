@@ -296,12 +296,15 @@ For `-1`, a non-negative offset selects limit + offset; a negative offset select
 
 Gasoline Casper only; on by default. On roads where the stock navigation sends no limit, the speed limit sign read by the stock front camera is used as the road limit. `AutoRoadSpeedAdjust` decides how it changes the set speed, so nothing changes while that setting or `AutoSpeedUptoRoadSpeedLimit` is `0`.
 
-- A limit from the stock or an external navigation always wins.
+- A limit from the stock or an external navigation wins, with one exception. When the stock navigation starts to report at least 20 km/h more than the sign in use, it may be the limit of a main road running alongside, so the sign is kept. Neither the set speed nor the `RES` speed rises. The navigation is used again after any of these:
+  - 50 m driven after leaving the road or entering a ramp
+  - a navigation limit less than 20 km/h above the sign, or none for 50 m
+  - 5 seconds at no less than 10 km/h below the navigation limit. If the limit really rose, speed up with `+` or the accelerator.
 - A sign counts only after the same value has lasted 100 m. Only multiples of 10 from 30 to 120 km/h are accepted, and a sign read together with an extra plate is ignored.
 - A sign at least 20 km/h lower may belong to a side road or the road below. While the car stays on its road, it is ignored until it ends if it replaced another sign within 100 m, or if the car ahead is at least 20 km/h faster than it.
 - The car counts as having left its road when the stock navigation started its road again within the last 300 m, on a ramp, or after a turn of 25° or more with the blinker on. The sign is used then.
 - A sign never raises the set speed by itself. A higher sign gives back at most the set speed from before signs lowered it, and not after you change the set speed by button or accelerator.
-- It never starts speed-camera slowing.
+- A sign never starts speed-camera slowing. A stock navigation camera warning still slows the car while a sign is kept.
 
 The camera can read a sign on a side road or miss one, and the check above can be wrong. Follow the actual road limit, not the displayed value.
 

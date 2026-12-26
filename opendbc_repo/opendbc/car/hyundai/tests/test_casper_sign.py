@@ -5,6 +5,7 @@ import pytest
 from opendbc.can import CANPacker
 from opendbc.car import Bus
 from opendbc.car.hyundai import carstate, hyundaicanfd, interface
+from opendbc.car.hyundai.casper_sign import NaviRaiseCheck
 from opendbc.car.hyundai.interface import CarInterface
 from opendbc.car.hyundai.values import CAR
 
@@ -81,7 +82,8 @@ def test_short_misread_is_never_used(monkeypatch):
 def test_navigation_wins(monkeypatch):
   car = Car(monkeypatch)
   assert car.drive(120, sign=50) == (50, True, False)
-  assert car.drive(10, sign=50, navi=80) == (80, False, False)
+  assert car.drive(10, sign=50, navi=60) == (60, False, False)
+  assert car.drive(10, sign=50, navi=40) == (40, False, False)
   assert car.drive(10, sign=50, navi=60, camera=True) == (60, False, True)
   assert car.drive(10, sign=50) == (50, True, False)
 
@@ -198,3 +200,106 @@ def test_first_sign_needs_no_earlier_limit(monkeypatch):
   car = Car(monkeypatch)
   car.lead(90)
   assert car.drive(120, sign=40) == SIGN_40
+
+
+SIGN_50 = (50, True, False)
+NAVI_80 = (80, False, False)
+
+
+def sign_50(monkeypatch):
+  car = Car(monkeypatch)
+  assert car.drive(120, sign=50, road=SAME_ROAD) == SIGN_50
+  return car
+
+
+def test_much_higher_navigation_limit_does_not_replace_the_sign(monkeypatch):
+  # Recorded: sign 50, then the navigation sent the 80 of the motorway behind the wall and the camera repeated it as its reading.
+  car = sign_50(monkeypatch)
+  assert car.drive(5, sign=50, navi=80) == SIGN_50
+  assert car.drive(500, sign=80, navi=80) == SIGN_50
+  assert car.drive(45, sign=80, navi=80, road=TURNED_OFF) == SIGN_50
+  assert car.drive(10, sign=80, navi=80) == NAVI_80
+
+
+def test_repeated_value_does_not_become_a_sign_afterwards(monkeypatch):
+  car = sign_50(monkeypatch)
+  car.drive(300, sign=80, navi=80)
+  assert car.drive(45, sign=80) == NONE        # the navigation stops: nothing is reported, the 80 is not a sign
+  assert car.drive(200, sign=80) == NONE
+  assert car.drive(120, sign=60) == SIGN_60    # another value is a real reading
+
+
+@pytest.mark.parametrize("navi, kept", [(60, False), (69, False), (70, True), (100, True)])
+def test_only_a_jump_of_20_is_doubted(monkeypatch, navi, kept):
+  car = sign_50(monkeypatch)
+  assert car.drive(5, sign=50, navi=navi) == (SIGN_50 if kept else (navi, False, False))
+
+
+def test_believable_navigation_limit_ends_it(monkeypatch):
+  car = sign_50(monkeypatch)
+  assert car.drive(100, sign=80, navi=80) == SIGN_50
+  assert car.drive(5, sign=80, navi=60) == (60, False, False)
+  assert car.drive(5, sign=80, navi=80) == NAVI_80  # decided once: 60 to 80 is the navigation's own change
+
+
+def test_sign_just_lost_still_counts_but_an_old_one_does_not(monkeypatch):
+  car = sign_50(monkeypatch)
+  car.drive(25, sign=0)
+  assert car.drive(5, sign=0, navi=80) == SIGN_50
+  car = sign_50(monkeypatch)
+  car.drive(35, sign=0)
+  assert car.drive(5, sign=0, navi=80) == NAVI_80
+
+
+@pytest.mark.parametrize("road", [TURNED_OFF, RAMP])
+def test_sign_of_the_road_just_left_is_not_kept(monkeypatch, road):
+  car = sign_50(monkeypatch)
+  car.drive(5, sign=50, road=road)
+  assert car.drive(5, sign=50, navi=80) == NAVI_80
+
+
+def test_unconfirmed_sign_does_not_hold_the_navigation_back(monkeypatch):
+  car = Car(monkeypatch)
+  car.drive(90, sign=50)
+  assert car.drive(100, sign=50, navi=80) == NAVI_80
+
+
+def test_new_sign_replaces_the_kept_one(monkeypatch):
+  car = sign_50(monkeypatch)
+  assert car.drive(100, sign=80, navi=80) == SIGN_50
+  assert car.drive(120, sign=40, navi=80) == SIGN_40
+
+
+def test_camera_warning_still_slows_and_does_not_end_it(monkeypatch):
+  car = sign_50(monkeypatch)
+  car.drive(100, sign=80, navi=80)
+  assert car.drive(20, sign=80, navi=80, camera=True) == (80, True, True)  # the camera's own limit and distance
+  assert car.drive(20, sign=80, navi=80) == SIGN_50
+
+
+def test_kept_sign_follows_the_setting(monkeypatch):
+  car = sign_50(monkeypatch)
+  assert car.drive(50, sign=80, navi=80) == SIGN_50
+  car.values["RoadSignSpeedLimit"] = False
+  assert car.drive(200, sign=80, navi=80) == NAVI_80
+  car.values["RoadSignSpeedLimit"] = True
+  assert car.drive(200, sign=80, navi=80) == NAVI_80
+
+
+@pytest.mark.parametrize("kph, seconds, kept", [(69, 60, 50), (70, 4.9, 50), (70, 5.1, 0), (90, 5.1, 0)])
+def test_driving_at_the_navigation_limit_confirms_it(kph, seconds, kept):
+  check, distance = NaviRaiseCheck(), 200.0
+  assert check.update(distance, 50, 0.0, 50, 0, False, 50)[0] == 0
+  assert check.update(distance, 80, distance, 0, 80, False, 50)[0] == 50
+  for _ in range(round(seconds * 100)):
+    distance += kph / 360
+    result, _ = check.update(distance, 80, 200.0, 0, 80, False, kph)
+  assert result == kept
+
+
+def test_overtaking_briefly_does_not_confirm_it():
+  check = NaviRaiseCheck()
+  check.update(200.0, 50, 0.0, 50, 0, False, 50)
+  for i in range(3000):
+    kept, _ = check.update(200.0 + i / 6, 80, 200.0, 0, 80, False, 75 if i % 500 < 450 else 60)
+  assert kept == 50

@@ -251,7 +251,10 @@ def test_sign_limit_only_fills_in_for_navigation(navigation_update, source):
   assert result.nRoadLimitSpeed == (50 if source == "none" else 30)
   assert result.desiredSpeed == 200  # a sign is not a camera
   if source == "none":
-    CS.speedLimit, CS.speedLimitFromSign = 80, False
+    CS.speedLimit, CS.speedLimitDistance = 80, 1  # a camera warning while the car keeps the sign: only the camera slows
+    result = update()
+    assert (result.nRoadLimitSpeed, result.desiredSpeed) == (50, 80)
+    CS.speedLimitFromSign, CS.speedLimitDistance = False, 0
     assert update().nRoadLimitSpeed == 80
 
 

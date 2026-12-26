@@ -2031,7 +2031,9 @@ class CarrotServ:
     # A limit the stock camera read from a road sign only fills in: any navigation app or KISA limit wins.
     other_navigation = self.active_count > 0 or self.active_kisa_count > 0 or getattr(self, "mapbox_nav_active", False)
     sign_ignored = getattr(CS, "speedLimitFromSign", False) and other_navigation
-    if not self.external_navigation_active and CS is not None and CS.speedLimit > 0 and not sign_ignored:
+    # A sign has no camera distance. With one, the car keeps a sign it trusts more than the stock navigation while that warns of a camera.
+    camera_limit_only = getattr(CS, "speedLimitFromSign", False) and CS.speedLimitDistance > 0
+    if not self.external_navigation_active and CS is not None and CS.speedLimit > 0 and not sign_ignored and not camera_limit_only:
       self.nRoadLimitSpeed = CS.speedLimit
     if self.rampMergeSpeedLimit and not self.external_navigation_active and not other_navigation:
       self.nRoadLimitSpeed = self._ramp_merge_speed(CS, sm) or self.nRoadLimitSpeed

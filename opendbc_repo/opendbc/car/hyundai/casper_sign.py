@@ -8,6 +8,7 @@ The camera also reads signs of the road below or beside the car. Recorded: 60, t
 straight on past an exit, with the traffic ahead at 71 km/h. Such a drop is used only when the car left the road it was on.
 """
 
+import math
 from collections import deque
 
 from opendbc.car import DT_CTRL
@@ -23,6 +24,12 @@ LEAD_FASTER_KPH = 20            # traffic ahead this much faster than the sign c
 TURN_WINDOW_M = 200.0
 TURN_STEP_M = 5.0
 TURN_MIN_DEG = 25.0             # recorded turns into another road: 34 and 50 degrees
+
+RAISE_KPH = 20                  # a navigation limit this much above the sign in use is not believed at once
+RAISE_AFTER_SIGN_M = 30.0       # the camera may drop the sign just before the navigation limit arrives
+RELEASE_M = 50.0                # recorded: the old limit was sent for 0.5 s after the car had turned off
+DRIVEN_BELOW_KPH = 10           # driving this close to the navigation limit, or faster, for DRIVEN_FRAMES confirms it
+DRIVEN_FRAMES = 500             # 5 s
 
 
 class TurnWatch:
@@ -86,3 +93,49 @@ class CasperSignLimit:
       limit = 0 if self.ignored else self.speed
     self.last_limit = stock_limit or limit or self.last_limit
     return limit
+
+
+class NaviRaiseCheck:
+  """Keep the sign in use when the stock navigation suddenly reports a much higher limit on the same road.
+
+  Recorded (2026-12): a sign and the road markings said 50, the navigation sent 80, the limit of the motorway behind the wall, for
+  540 m until the car turned right. In 4 drives a limit rose by 20 km/h or more 10 times, this was the only one with a sign in use.
+  The camera then shows the navigation's value as its own reading, so it can not confirm it.
+  """
+  def __init__(self):
+    self.sign = (0, 0.0, 0.0)   # last sign in use without a navigation limit, where its reading began and where it was last in use
+    self.left_at = -math.inf    # where the car was last leaving a road or on a ramp: an earlier sign does not count for this road
+    self.kept = 0
+    self.echo = 0               # the navigation value in doubt, which the camera repeats
+    self.release_from = None
+    self.driven_frames = 0
+
+  def update(self, total_distance, reading, reading_since, sign_limit, navi_limit, left_road, v_ego_kph):
+    """(sign to keep instead of the navigation limit or 0, sign_limit without the repeated navigation value)."""
+    if not self.kept and reading != self.echo:
+      self.echo = 0
+    if self.echo and reading == self.echo:
+      sign_limit = 0
+    if left_road:
+      self.left_at = total_distance
+
+    if self.kept:
+      self.kept = sign_limit or self.kept
+      self.echo = navi_limit or self.echo
+      if not left_road and navi_limit > 0:
+        self.release_from = None
+      elif self.release_from is None:
+        self.release_from = total_distance
+      self.driven_frames = self.driven_frames + 1 if 0 < navi_limit <= v_ego_kph + DRIVEN_BELOW_KPH else 0
+      if (0 < navi_limit < self.kept + RAISE_KPH or self.driven_frames >= DRIVEN_FRAMES or
+          (self.release_from is not None and total_distance - self.release_from >= RELEASE_M)):
+        self.kept = 0
+    elif navi_limit == 0:
+      if sign_limit > 0:
+        self.sign = (sign_limit, reading_since, total_distance)
+    else:
+      sign, since, used_at = self.sign
+      if 0 < sign <= navi_limit - RAISE_KPH and total_distance - used_at <= RAISE_AFTER_SIGN_M and since > self.left_at:
+        self.kept, self.echo, self.release_from, self.driven_frames = sign, navi_limit, None, 0
+      self.sign = (0, 0.0, 0.0)  # decided once, when the navigation limit arrives
+    return self.kept, sign_limit
