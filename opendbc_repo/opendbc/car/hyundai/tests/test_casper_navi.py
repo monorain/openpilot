@@ -348,3 +348,66 @@ def test_merge_distance_ends_with_the_ramp(monkeypatch):
   car.send(CURVES, bend(500, 640))
   car.send(SEGMENT, RESTART)
   assert car.step().vehicleNaviMergeDistance == 0
+
+
+def bump(offset, counter=0, path_index=0, profile_type=16, value=6):
+  return (value | offset << 32 | path_index << 48 | profile_type << 54 | counter << 59).to_bytes(8, "little")
+
+
+def road(offset, road_type, limit=0):
+  return (offset | limit // 10 << 28 | road_type << 32).to_bytes(8, "little")
+
+
+def test_recorded_bump_is_reported_early(monkeypatch):
+  car = Car(monkeypatch)
+  assert car.step().speedBumpDistance == 0
+  ret = car.send(PREVIEW, BUMP)  # announced 54 m ahead, the bump comes 12 m before that
+  assert (ret.speedBumpDistance, ret.speedBumpAnyMode) == (42, True)
+  assert ret.speedLimit == ret.speedLimitDistance == ret.vehicleNaviMobileZoneSpeed == 0  # not a camera
+  assert car.drive(41).speedBumpDistance == 1
+  assert car.drive(1).speedBumpDistance == 0
+  assert car.drive(30).speedBumpDistance == 0
+
+
+def test_nearest_bump_first_and_only_within_300_m(monkeypatch):
+  car = Car(monkeypatch)
+  car.send(PREVIEW, bump(339, counter=1))
+  assert car.send(PREVIEW, bump(313)).speedBumpDistance == 0
+  assert car.drive(1).speedBumpDistance == 300
+  assert car.drive(299.5).speedBumpDistance == 0.5
+  assert car.drive(0.5).speedBumpDistance == 26  # recorded: 27 m between two bumps
+
+
+def test_repeated_announcement_moves_the_bump(monkeypatch):
+  car = Car(monkeypatch)
+  car.send(PREVIEW, bump(100))
+  assert car.send(PREVIEW, bump(95, counter=1)).speedBumpDistance == 83
+  assert car.drive(83).speedBumpDistance == 0
+  assert car.drive(5).speedBumpDistance == 0
+
+
+def test_turning_off_forgets_the_bumps_ahead(monkeypatch):
+  car = Car(monkeypatch)
+  assert car.send(PREVIEW, bump(100)).speedBumpDistance == 88
+  assert car.send(SEGMENT, RESTART).speedBumpDistance == 0
+  assert car.send(PREVIEW, bump(60, counter=1)).speedBumpDistance == 48
+
+
+@pytest.mark.parametrize("fields", [{"path_index": 1}, {"profile_type": 1}, {"value": 7}, {"value": 0x106}])
+def test_other_messages_are_not_bumps(monkeypatch, fields):
+  assert Car(monkeypatch).send(PREVIEW, bump(100, **fields)).speedBumpDistance == 0
+
+
+@pytest.mark.parametrize("road_type, distance", [(1, 188), (4, 188), (2, 0)])
+def test_bump_on_a_motorway_is_ignored(monkeypatch, road_type, distance):
+  car = Car(monkeypatch)
+  car.send(SEGMENT, road(0, 1))
+  car.send(SEGMENT, road(150, road_type, 80))
+  assert car.send(PREVIEW, bump(200)).speedBumpDistance == distance
+  assert car.send(PREVIEW, bump(120, counter=1)).speedBumpDistance == 108  # before that road
+
+
+def test_other_cars_get_no_bumps(monkeypatch):
+  car = Car(monkeypatch, car=CAR.HYUNDAI_SONATA)
+  ret = car.send(PREVIEW, bump(100))
+  assert (ret.speedBumpDistance, ret.speedBumpAnyMode) == (0, False)

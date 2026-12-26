@@ -121,7 +121,7 @@ PV5 구간단속은 평균속도나 남은거리를 계산하지 않습니다. �
 - 감속은 단속 지점 앞 `제한속도 × VehicleSpeedCameraDistanceTime`에서 시작하고, 지점을 약 30m 지나면 해제합니다. 단속 구간의 길이는 받지 못합니다.
 - 고정식·신호 카메라는 순정 경고가 켜졌을 때만 감속하며, 같은 제한속도의 예고가 있으면 가상거리 대신 실제 거리를 사용합니다.
 - 내비가 회전이나 경로 변경으로 전방 도로를 다시 보내면 이전 예고를 모두 지웁니다. 그 전에는 다른 길의 단속에 감속할 수 있습니다.
-- 감속 중지 요청(`VehicleNaviDecelCancel`)과 방지턱 예고는 지원하지 않습니다.
+- 감속 중지 요청(`VehicleNaviDecelCancel`)은 지원하지 않습니다. 방지턱 예고는 [과속방지턱](#speed-bump)을 참고하세요.
 
 ### `VehicleNaviDecelCancel` (감속 중지 요청)
 
@@ -382,6 +382,16 @@ Kia PV5는 순정 내비의 같은 단속 상태·제한속도가 계속 수신�
 ## 3. 과속방지턱
 
 관련 설정은 `AutoNaviSpeedBumpTime`, `AutoNaviSpeedBumpSpeed`, `AutoNaviSpeedBumpEndDistance`입니다. 방지턱 감속은 `AutoNaviSpeedCtrlMode >= 2`이고, 내비가 방지턱 종류와 거리를 제공하며, 코드가 고속도로가 아닌 도로 범주로 판단할 때 사용합니다. 차량 순정 내비 CAN 방지턱은 `VehicleNaviCanControl`의 경로 조건도 만족해야 합니다. 감속 중지 요청(`VehicleNaviDecelCancel` + `VehicleNaviDecelCancelBump`)을 켜면 방지턱으로 감속하는 동안 `+`나 악셀톡으로 가장 가까운 방지턱의 감속을 중지할 수 있습니다.
+
+**가솔린 캐스퍼**는 순정 내비의 방지턱 예고를 CAN `0x40C`로 받습니다.
+
+- `AutoNaviSpeedCtrlMode`가 `2` 이상이면 감속합니다. `VehicleNaviCanControl`은 필요하지 않습니다.
+- 기록된 주행에서 실제 방지턱은 예고 위치보다 약 6~23m 앞에 있었습니다. 그래서 남은 거리를 예고보다 12m 짧게 계산합니다. 그래도 몇 m씩 어긋날 수 있습니다.
+- 300m 안의 가장 가까운 방지턱만 사용하고, 자동차전용도로의 방지턱은 무시합니다.
+- 내비가 회전이나 경로 변경으로 전방 도로를 다시 보내면 이전 방지턱을 모두 지웁니다. 그 전에는 가지 않을 길의 방지턱에 감속할 수 있습니다.
+- 카운트다운과 감속 중지 요청(`VehicleNaviDecelCancel`)은 지원하지 않습니다. 가속페달을 밟으면 감속을 멈춥니다.
+
+내비 지도에 없는 방지턱에는 감속하지 않으므로 항상 직접 살펴야 합니다.
 
 ### `AutoNaviSpeedBumpSpeed`
 

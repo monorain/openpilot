@@ -612,8 +612,11 @@ class CarrotServ:
       return default
 
   def _vehicle_speed_bump_enabled(self, CS):
-    return (not self.external_navigation_active and self.vehicleNaviCanControl and self.autoNaviSpeedCtrlMode >= 2 and
+    return (not self.external_navigation_active and self._vehicle_speed_bump_allowed(CS) and self.autoNaviSpeedCtrlMode >= 2 and
             self._speed_bump_control_active(CS.speedBumpDistance))
+
+  def _vehicle_speed_bump_allowed(self, CS):
+    return bool(self.vehicleNaviCanControl or getattr(CS, "speedBumpAnyMode", False))
 
   def _clear_vehicle_bump_hold(self):
     self.vehicle_bump_hold_dist = 0.0
@@ -621,7 +624,7 @@ class CarrotServ:
     self.vehicle_bump_hold_last_mono = 0.0
 
   def _effective_vehicle_bump_distance(self, CS, delta_dist, now):
-    if CS is None or self.external_navigation_active or not self.vehicleNaviCanControl or self.autoNaviSpeedCtrlMode < 2:
+    if CS is None or self.external_navigation_active or not self._vehicle_speed_bump_allowed(CS) or self.autoNaviSpeedCtrlMode < 2:
       self._clear_vehicle_bump_hold()
       return 0.0
 
@@ -2120,7 +2123,8 @@ class CarrotServ:
                                                         self.autoNaviSpeedBumpSpeed,
                                                         self.autoNaviSpeedBumpTime,
                                                         self.autoNaviSpeedDecelRate)
-      self.active_carrot = 5
+      if self.vehicleNaviCanControl:  # without it, as for mobile zones: no navigation state for other features
+        self.active_carrot = 5
 
     self._update_map_ramp_curves(CS, v_ego)
     if CS is not None:

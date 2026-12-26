@@ -1093,6 +1093,8 @@ class CarState(CarStateBase):
       ret.vehicleNaviMobileZoneSpeed, ret.vehicleNaviMobileZoneDistance = self.casper_navi.mobile_zone(
         self.totalDistance, self.vehicleSpeedCameraDistanceTime)
       ret.vehicleNaviMergeSpeed = self.casper_navi.merge_speed(self.totalDistance)
+      ret.speedBumpDistance = self.casper_navi.bump_distance(self.totalDistance)
+      ret.speedBumpAnyMode = True
       self.casper_navi.update_curves(cp, self.totalDistance, self._decode_hyundai_navi_curvature)
       ret.vehicleNaviMergeDistance = self.casper_navi.merge_distance(self.totalDistance)
       if self.casper_curve_enabled:

@@ -349,3 +349,35 @@ def test_casper_curve_slows_on_any_road(navigation_update, control, predicted, e
   assert update().desiredSpeed == (int(expected) if slows else 200)
   CS.vehicleNaviCurveAnyRoad = False
   assert update().desiredSpeed == 200
+
+
+@pytest.mark.parametrize("can_control, any_mode, mode, app, slows", [
+  (0, True, 2, False, True), (0, True, 3, False, True), (0, True, 1, False, False), (0, True, 3, True, False), (0, False, 3, False, False),
+  (1, False, 2, False, True)])
+def test_stock_bump_without_vehicle_navi_can_control(navigation_update, can_control, any_mode, mode, app, slows):
+  serv, CS, update = navigation_update
+  serv.update_params = lambda: None
+  serv.vehicleNaviCanControl, serv.autoNaviSpeedCtrlMode = can_control, mode
+  serv.autoNaviSpeedBumpSpeed, serv.autoNaviSpeedBumpTime, serv.autoNaviSpeedDecelRate = 28., 1., 1.
+  serv.autoNaviSpeedBumpEndDistance = 2.
+  serv.active_count = 80 if app else 0
+  CS.vEgo, CS.speedBumpAnyMode, CS.speedBumpDistance = 50 / 3.6, any_mode, 60
+  result = update()
+  expected = int(math.sqrt((28 / 3.6)**2 + 2 * (60 - 28 / 3.6)) * 3.6)
+  assert (result.desiredSource, result.desiredSpeed) == (("hda_bump", expected) if slows else ("road", 200))
+  assert result.activeCarrot == (5 if slows and can_control else 1 if app else 0)  # no HDA icon or navigation state on the Casper
+  CS.speedBumpDistance = 3
+  assert update().desiredSpeed == (28 if slows else 200)
+  CS.speedBumpDistance = 2  # AutoNaviSpeedBumpEndDistance
+  assert update().desiredSpeed == 200
+
+
+def test_accelerator_overrides_the_casper_bump(navigation_update):
+  serv, CS, update = navigation_update
+  serv.update_params = lambda: None
+  serv.vehicleNaviCanControl, serv.autoNaviSpeedCtrlMode, serv.autoNaviSpeedBumpSpeed = 0, 2, 28.
+  serv.autoNaviSpeedBumpEndDistance = 2.
+  CS.vEgo, CS.speedBumpAnyMode, CS.speedBumpDistance = 40 / 3.6, True, 5
+  assert update().desiredSpeed == 28
+  CS.gasPressed = True
+  assert (update().desiredSpeed, update().desiredSource) == (40, "gas")

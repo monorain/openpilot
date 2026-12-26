@@ -119,7 +119,7 @@ The **gasoline Casper** receives the stock previews on CAN `0x40C`. A mobile zon
 - Slowing starts `limit × VehicleSpeedCameraDistanceTime` before the enforcement point and ends about 30 m past it. The length of the zone is not received.
 - Fixed and signal cameras still decelerate only while the stock warning is on; a preview with the same limit replaces the virtual distance with the real one.
 - When the navigation sends the road ahead again after a turn or a new route, all earlier previews are dropped. Until then the car can slow down for enforcement on another road.
-- The cancel request (`VehicleNaviDecelCancel`) and speed-bump previews are not supported.
+- The cancel request (`VehicleNaviDecelCancel`) is not supported. For speed-bump previews see [Speed bumps](#speed-bump).
 
 ### `VehicleNaviDecelCancel` (deceleration cancel request)
 
@@ -340,6 +340,16 @@ Gains speed before the motorway, from `0` to `500` m; `0` (off) by default. Need
 ## 3. Speed bumps
 
 Speed-bump control uses `AutoNaviSpeedBumpTime`, `AutoNaviSpeedBumpSpeed`, and `AutoNaviSpeedBumpEndDistance`. It requires `AutoNaviSpeedCtrlMode >= 2`, a bump event and distance, and a road category that the code does not treat as highway. A stock-navigation CAN bump must also satisfy the route condition selected by `VehicleNaviCanControl`. With the deceleration cancel request on (`VehicleNaviDecelCancel` + `VehicleNaviDecelCancelBump`), `+` or a gas tap during a bump deceleration cancels the nearest bump.
+
+The **gasoline Casper** receives the stock speed-bump previews on CAN `0x40C`.
+
+- It slows when `AutoNaviSpeedCtrlMode` is `2` or higher. `VehicleNaviCanControl` is not needed.
+- In the recorded drives the real bump came about 6–23 m before the announced position, so the remaining distance is taken 12 m shorter. It can still be off by several metres.
+- Only the nearest bump within 300 m is used. Bumps on a motorway are ignored.
+- When the navigation sends the road ahead again after a turn or a new route, all earlier bumps are dropped. Until then the car can slow down for a bump on a road it will not take.
+- The countdown and the cancel request (`VehicleNaviDecelCancel`) are not supported. Pressing the accelerator stops the slowing.
+
+The car does not slow for a bump that is missing from the navigation map, so always watch the road.
 
 ### `AutoNaviSpeedBumpSpeed`
 
