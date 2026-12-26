@@ -147,17 +147,19 @@ A trial for the gasoline Casper only; the default `0` is off. It selects what to
 | Value | Method | Time setting (×0.01 s) |
 |---|---|---|
 | `1` | Sends cruise off briefly, then on again. | `CasperRestartPulse`, suggested trial value `55` (0.55 s) |
-| `2` | Keeps cruise on, briefly sends `StopReq=1` with the deceleration that held the stop, then requests acceleration. | `CasperRestartStopReqPulse`, default `10` (0.10 s); try `20` if the car does not respond |
+| `2` | Keeps cruise on, briefly sends `StopReq=1` with the deceleration that held the stop, then requests acceleration. | `CasperRestartStopReqPulse`, default `10` (0.10 s), the value that started this car; a longer one delays the start by as much |
 
-Method 2 follows two recorded starts of this car, both right after cruise was engaged. It is not known to work after a longer stop. openpilot stays engaged with both, so there is no disengage sound.
+With method 2 there is one recorded start of this car without the pedal, after a 24 s stop: the engine responded right after the 0.10 s signal, and the brakes released about 1.1 s after it ended. One case does not show that it always works. Pressing the accelerator earlier starts the car by pedal, so the effect cannot be seen. openpilot stays engaged with both, so there is no disengage sound.
 
-It acts once per stop, after all of these have held for 0.5 s:
+It acts once per stop, when all of these hold:
 
 - The same car ahead, seen standing for at least 1 s, has moved 50 cm away and is still moving.
-- Acceleration is requested while the car is fully stopped.
+- Acceleration has been requested for 0.2 s in total while the car is fully stopped. Pauses of up to 0.2 s in the request are ignored.
 - No pedal or cruise button is pressed, and neither soft hold nor auto hold is active.
 
-If a condition fails or the car moves meanwhile, normal signals return at once. It does nothing at a light without a car ahead.
+If the tracked car changes to something nearer, it still counts as leaving when it is at least 50 cm beyond the original standing position and moving away. Something farther away must first be seen standing for 1 s again.
+
+If a condition fails or the car moves meanwhile, normal signals return at once. Method 2, however, completes its signal when only the acceleration request pauses. It does nothing at a light without a car ahead.
 
 **Caution:** Braking may be released: the car can roll forward on level ground or back on a slope, and it can start as soon as the signals end. Test on level ground with nobody behind, ready to brake.
 

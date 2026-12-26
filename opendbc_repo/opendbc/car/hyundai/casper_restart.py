@@ -7,8 +7,8 @@ ACCMode alone, StopReq, comfort bands or a stronger request did not.
 
 CRUISE_OFF: the SCC messages are those of a cancelled cruise for the pulse, so the car may roll meanwhile.
 STOP_REQ: cruise stays on. StopReq=1 with the deceleration that held the stop, then StopReq=0 with the acceleration request. Recorded
-twice on this car: after 0.10-0.12 s of StopReq=1 the brakes released 0.24-0.44 s later and engine torque followed, but both times
-right after engaging. Not known to work after a longer stop. StopReq=1 for 1-2 s released the brakes by itself, hence the short pulse.
+once on this car after a 24 s stop: +0.8 m/s^2 ignored for 0.7 s, then 0.10 s of StopReq=1, engine response within 0.1 s, brakes
+released 1.1 s after the pulse. StopReq=1 for 1-2 s released the brakes by itself, hence the short pulse.
 
 openpilot stays engaged in both.
 """
@@ -24,7 +24,8 @@ LEAD_STEADY_S = 1.0         # the lead must first be seen standing: a lost targe
 LEAD_STEADY_MS = 0.3
 LEAD_JUMP_M = 1.0
 LEAD_GONE_M = 0.5
-WAIT_S = 0.5                # give the ESC this long to follow the acceleration request by itself
+WAIT_S = 0.2                # give the ESC this long to follow the acceleration request by itself. Recorded: ignored every time
+PAUSE_S = 0.2               # the planner drops a new request for about 0.06 s at a time; that does not start the wait again
 RESUME_ACCEL = 0.3          # first request after the pulse, then at most RESUME_JERK
 RESUME_JERK = 1.0
 HOLD_ACCEL = -0.5            # with StopReq=1 when no deceleration has held this stop yet
@@ -45,6 +46,7 @@ class CasperRestart:
   def reset(self):
     self.used = False
     self.wait = 0.0
+    self.pause = 0.0
     self.off = 0.0
     self.pulse = OFF
     self.hold_accel = HOLD_ACCEL
@@ -57,7 +59,9 @@ class CasperRestart:
     self.lead_stopped_at = None
 
   def _lead_departing(self, visible, distance, rel_speed):
-    if not visible or distance <= 0 or (self.lead_last > 0 and abs(distance - self.lead_last) > LEAD_JUMP_M):
+    # A target farther away may only have become visible because the standing one was lost. A nearer one (recorded: camera to radar,
+    # 6.4 to 4.3 m) leaves the known standstill position valid: it still has to be beyond that and moving away.
+    if not visible or distance <= 0 or (self.lead_last > 0 and distance - self.lead_last > LEAD_JUMP_M):
       self._forget_lead()
     self.lead_last = distance if visible else 0.0
     if self.lead_last <= 0:
@@ -83,20 +87,25 @@ class CasperRestart:
       self.hold_accel = accel
 
     departing = self._lead_departing(*lead)
-    standstill = v_ego < STANDSTILL_MS
-    wanted = departing and standstill and not driver and not stopping and accel > 0
+    waiting = v_ego < STANDSTILL_MS and not driver
+    requested = not stopping and accel > 0
     if driver:
       self.resume_accel = None
 
     if self.off > 0:
-      self.off = self.off - DT if wanted else 0.0
+      # Without cruise the car may roll, so CRUISE_OFF also ends when the request pauses. STOP_REQ is a stop request itself.
+      self.off = self.off - DT if departing and waiting and (requested or self.pulse == STOP_REQ) else 0.0
       if self.off > DT / 2:
         return self._pulse()
       self.off = 0.0
-      self.resume_accel = RESUME_ACCEL if wanted else None
+      self.resume_accel = RESUME_ACCEL if departing and waiting and requested else None
     elif not self.used:
-      self.wait = self.wait + DT if wanted else 0.0
-      if self.wait >= WAIT_S:
+      self.pause = 0.0 if requested else self.pause + DT
+      if not waiting or self.pause > PAUSE_S:
+        self.wait = 0.0
+      elif requested:
+        self.wait += DT
+      if self.wait > WAIT_S - DT / 2 and requested and departing:
         self.used = True
         self.off = pulse_time
         self.pulse = method
