@@ -175,6 +175,7 @@ class VCruiseCarrot:
   _limit_from_merge = False
   _limit_before_sign = None
   _sign_set_kph = -1.
+  _cruise_speed_unit_long = 10
   _road_ramp_target = None  # set speed a road limit ramp is heading to, None = no ramp
   _road_ramp_kph = 0.
   _road_ramp_out = 0.
@@ -325,6 +326,7 @@ class VCruiseCarrot:
       self._cruise_speed_unit = self.params.get_int("CruiseSpeedUnit")
       self._cruise_button_long_delay = self.params.get_int("CruiseButtonLongDelay")
       self._cruise_speed_unit_basic = self.params.get_int("CruiseSpeedUnitBasic")
+      self._cruise_speed_unit_long = self.params.get_int("CruiseSpeedUnitLong") or 10
       self._paddle_mode = self.params.get_int("PaddleMode")
       self._cruise_button_mode = self.params.get_int("CruiseButtonMode")
       mode = self.params.get_int("CarrotCruiseMode")
@@ -534,7 +536,7 @@ class VCruiseCarrot:
       # assigned to a short HID gesture. Never leave a synthetic held button.
       button_type = getattr(ButtonType, remote[:-4])
       if button_type in (ButtonType.accelCruise, ButtonType.decelCruise):
-        button_kph = self._long_button_speed(button_kph, button_type)
+        button_kph = self._long_button_speed(button_kph, button_type, self._cruise_speed_unit_long)
       return button_kph, button_type, True
     if remote in REMOTE_BUTTONS:
       buttonEvents = [ButtonEvent.new_message(type=remote, pressed=True), ButtonEvent.new_message(type=remote, pressed=False)]
@@ -601,7 +603,7 @@ class VCruiseCarrot:
       #  button_type = bt
       #  self.button_cnt = 0
       if bt in [ButtonType.accelCruise, ButtonType.decelCruise]:
-        button_kph = self._long_button_speed(button_kph, bt)
+        button_kph = self._long_button_speed(button_kph, bt, self._cruise_speed_unit_long)
         button_type = bt
         self.button_cnt %= self.button_long_time
       else: #if bt in [ButtonType.gapAdjustCruise, ButtonType.lfaButton]:
@@ -617,13 +619,13 @@ class VCruiseCarrot:
           return button_kph, b.type, False
     return button_kph, button_type, self.long_pressed
 
-  def _long_button_speed(self, speed, button):
+  def _long_button_speed(self, speed, button, unit=10):
     # The stored/control speed stays km/h; snap in the driver's selected unit.
     factor = 1.0 if self.is_metric else CV.MPH_TO_KPH
     selected = round(speed / factor, 6)
     if button == ButtonType.accelCruise:
-      return (math.floor(selected / 10) + 1) * 10 * factor
-    return (math.ceil(selected / 10) - 1) * 10 * factor
+      return (math.floor(selected / unit) + 1) * unit * factor
+    return (math.ceil(selected / unit) - 1) * unit * factor
 
   def _carrot_command(self, v_cruise_kph, button_type, long_pressed):
     if self.carrot_cmd_index_last != self.carrot_cmd_index:

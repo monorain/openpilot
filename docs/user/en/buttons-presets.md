@@ -22,10 +22,10 @@ Change these values in **Carrot Web → Settings → Driving control → Buttons
 ## Key behavior to know first
 
 - These functions apply only when the vehicle interface reports the corresponding button event.
-- Short and long presses do not share the same increment. A **long press always uses a 10 km/h grid** in the current code.
+- Short and long presses do not share the same increment. A **long press uses the `CruiseSpeedUnitLong` grid** (10 by default) in every mode.
 - In custom modes 1–3, `CruiseSpeedUnit` matters more than `CruiseSpeedUnitBasic`.
 - Resume logic can take priority over speed adjustment while cruise is off, ready, stopped, or returning from braking.
-- On an mph display, the short-press unit is interpreted as mph and converted internally. The fixed long-press unit remains 10 km/h, about 6.2 mph.
+- On an mph display, the short-press and long-press units are interpreted as mph and converted internally.
 
 ### Why initial values may differ
 
@@ -125,6 +125,7 @@ Vehicles that do not report paddle events will not respond. Left and right paddl
 |---|---:|---|
 | `CruiseSpeedUnitBasic` | 1–100 | Normal-mode grid for short RES/SET presses |
 | `CruiseSpeedUnit` | 1–100 | Custom-mode grid, SET/- unit, and the unit after the last preset |
+| `CruiseSpeedUnitLong` | 1–100 | Grid for long RES/SET presses in every mode; `10` by default |
 | `CruiseButtonLongDelay` | 30–100 | Control frames before RES/SET is considered a long press |
 
 The code rounds to the next grid point rather than simply adding the unit. With normal mode, a unit of 5, and a set speed of 83 km/h, short RES/+ selects 85 and short SET/- selects 80.
@@ -142,7 +143,7 @@ Button processing runs at about 100 Hz:
 Gap, LFA, and cancel add 30 frames internally. Perceived timing can vary with the vehicle's button-message rate.
 
 > [!NOTE]
-> Neither speed-unit setting changes the fixed 10 km/h long-press grid.
+> Only `CruiseSpeedUnitLong` changes the long-press grid. With `5`, 62 km/h moves to 65, 70, 75. Pushing a Volkswagen stalk to its second stage always uses 10, like the stock car.
 
 Recommended order: verify normal mode and `CruiseSpeedUnitBasic=1`, tune only the long-press delay, and then test a custom mode with `CruiseSpeedUnit`.
 
@@ -210,7 +211,7 @@ Remember that SET/- in custom mode 3 does not walk backward through the preset t
 | Symptom | Check first |
 |---|---|
 | A short press changes speed by more than expected | `CruiseButtonMode`, both speed units |
-| Long-press unit differs from the setting | Current code uses a fixed 10 km/h grid |
+| Long-press unit is not the one you want | `CruiseSpeedUnitLong` |
 | Custom mode 3 skips steps | Ascending order and duplicates in presets 1–5 |
 | SET/- enters Carrot cruise | This can be normal in custom modes 2 and 3 |
 | LFA or paddle does not respond | Whether the vehicle reports that button event |

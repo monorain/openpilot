@@ -21,6 +21,43 @@ def test_long_press_snaps_in_selected_unit_without_conversion_drift(metric, spee
   assert helper._long_button_speed(speed * factor, button) == pytest.approx(target * factor)
 
 
+@pytest.mark.parametrize('metric', [True, False])
+@pytest.mark.parametrize('unit,speed,button,targets', [
+  (5, 62, 'accelCruise', [65, 70, 75]), (5, 62, 'decelCruise', [60, 55, 50]), (10, 62, 'accelCruise', [70, 80, 90]),
+])
+@pytest.mark.parametrize('remote', [False, True])
+def test_holding_the_button_moves_by_the_long_press_setting(metric, unit, speed, button, targets, remote):
+  helper = make_button_helper(metric, unit)
+  factor = 1 if metric else CV.MPH_TO_KPH
+  speed, seen = speed * factor, []
+  for frame in range(3 if remote else 125):  # 3 long presses of 0.4 s
+    CS = car.CarState(buttonEvents=[{'type': button, 'pressed': True}] if frame == 0 and not remote else [])
+    kph, _, long_pressed = helper._prepare_buttons(CS, speed, f'{button}Long' if remote else None)
+    if abs(kph - speed) > 1e-6:
+      assert long_pressed
+      speed = kph
+      seen.append(speed / factor)
+  assert seen == pytest.approx(targets)
+  if not remote:  # releasing it is not a short press as well
+    CS = car.CarState(buttonEvents=[{'type': button, 'pressed': False}])
+    assert helper._prepare_buttons(CS, speed)[:2] == (speed, 0)
+
+
+def test_second_stage_of_the_vw_stalk_ignores_the_long_press_setting():
+  helper = make_button_helper(True, 5)
+  helper._prepare_buttons(car.CarState(buttonEvents=[{'type': 'accelCruise', 'pressed': True}], cruiseSpeedBigStep=True), 62)
+  assert helper._prepare_buttons(car.CarState(buttonEvents=[{'type': 'accelCruise', 'pressed': False}]), 62)[0] == 70
+
+
+def make_button_helper(metric, unit):
+  helper = VCruiseCarrot.__new__(VCruiseCarrot)
+  helper.is_metric, helper._cruise_speed_unit_long = metric, unit
+  helper._cruise_speed_unit, helper._cruise_speed_unit_basic, helper._cruise_button_mode = 5, 1, 3
+  helper.button_cnt, helper.button_prev, helper.button_big_step, helper.long_pressed = 0, None, False, False
+  helper._cruise_button_long_delay = helper.button_long_time = 40
+  return helper
+
+
 def make_cruise_helper(button_kph, cruise_button_mode, carrot_cruise_active, cruise_enabled,
                        cruise_speed_initialized=True, cruise_speed_at_brake=0):
   helper = VCruiseCarrot.__new__(VCruiseCarrot)
