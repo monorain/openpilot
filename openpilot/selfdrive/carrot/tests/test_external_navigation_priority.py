@@ -372,6 +372,22 @@ def test_stock_bump_without_vehicle_navi_can_control(navigation_update, can_cont
   assert update().desiredSpeed == 200
 
 
+def test_casper_bump_speed_is_reached_before_the_zone_and_held_through_it(navigation_update):
+  serv, CS, update = navigation_update
+  serv.update_params = lambda: None
+  serv.vehicleNaviCanControl, serv.autoNaviSpeedCtrlMode = 0, 2
+  serv.autoNaviSpeedBumpSpeed, serv.autoNaviSpeedBumpTime, serv.autoNaviSpeedDecelRate = 30., 1., 1.
+  serv.autoNaviSpeedBumpEndDistance = 2.
+  CS.vEgo, CS.speedBumpAnyMode, CS.speedBumpZone = 30 / 3.6, True, 27.
+  desired = {}
+  for distance in range(100, -1, -1):
+    CS.speedBumpDistance = distance
+    desired[distance] = update().desiredSpeed
+  assert desired[100] > desired[60] > desired[40] > 30
+  assert {desired[d] for d in range(3, 36)} == {30}  # from 1 s (8 m) before the zone to its end
+  assert desired[2] == desired[0] == 200
+
+
 def test_accelerator_overrides_the_casper_bump(navigation_update):
   serv, CS, update = navigation_update
   serv.update_params = lambda: None

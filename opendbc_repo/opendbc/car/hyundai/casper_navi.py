@@ -17,6 +17,7 @@ large a radius: the driven one was 0.73 of it in all 52 curves below 300 m (medi
 
 0x40C also announces speed bumps, as value 6. In 83 minutes 83 announcements came, all on roads of type 1 or 4 without a limit. In 8
 of the 18 passed at 10 km/h or more the car shook clearly, 6-23 m before the announced position (median 12); random places 19%.
+With two more drives 26 of 29 clear shakes peaked 20 m before to 5 m after it, so the target speed is held over that whole stretch.
 """
 
 from opendbc.car.hyundai.navi_speedcam import KIND_MOBILE_ZONE, decode_camera_profile
@@ -43,7 +44,9 @@ CURVE_MIN_SPAN_M = 10.0
 CURVE_MIN_NOTICE_M = 50.0        # recorded: a curve that appeared right at the car was not on the road driven
 CURVE_LOOKAHEAD_M = 800.0
 CURVE_CHOOSE_FRAMES = 5
-BUMP_EARLY_M = 12.0              # the bump comes this much before its announced position
+BUMP_EARLY_M = 20.0              # the bump comes up to this much before its announced position
+BUMP_PAST_M = 7.0                # both axles are past it here, also when it comes late. AutoNaviSpeedBumpEndDistance (2 m) ends the hold earlier
+BUMP_ZONE_M = BUMP_EARLY_M + BUMP_PAST_M
 BUMP_MERGE_M = 10.0              # recorded: the closest two bumps were 27 m apart
 BUMP_LOOKAHEAD_M = 300.0         # enough to slow from 85 to 28 km/h at 1 m/s^2
 WARNING_LEAD_M_PER_KPH = 9.0  # a warning starts 7-8 m per km/h of the limit before its camera
@@ -52,7 +55,7 @@ WARNING_LEAD_M_PER_KPH = 9.0  # a warning starts 7-8 m per km/h of the limit bef
 class CasperNaviPreview:
   def __init__(self):
     self.cameras = []
-    self.bumps = []          # positions of the bumps themselves
+    self.bumps = []          # announced positions
     self.frame = 0
     self.last_seen = {}
     self.warning_speed = 0
@@ -93,7 +96,7 @@ class CasperNaviPreview:
       self.previous_road = self.roads.pop(0)
 
     self.cameras = [c for c in self.cameras if c["target"] > total_distance - HOLD_BEHIND_M]
-    self.bumps = [position for position in self.bumps if position > total_distance]
+    self.bumps = [position for position in self.bumps if position + BUMP_PAST_M > total_distance]
     preview = cp.vl_all[NAVI_PREVIEW_MSG]
     for key in zip(preview["PROLONG_VALUE"], preview["PROLONG_OFFSET"], preview["PROLONG_CYCLIC_COUNTER"],
                    preview["PROLONG_PATH_INDEX"], preview["PROLONG_PROFILE_TYPE"], strict=True):
@@ -146,7 +149,7 @@ class CasperNaviPreview:
 
   def _add(self, value, offset, _counter, path_index, profile_type, total_distance):
     if (value, profile_type, path_index) == (ALERT_BUMP, PROFILE_TYPE_ALERT, 0):
-      position = total_distance + offset - BUMP_EARLY_M
+      position = total_distance + offset
       self.bumps = [p for p in self.bumps if abs(p - position) >= BUMP_MERGE_M] + [position]
       return
     decoded = decode_camera_profile(value, offset) if profile_type == PROFILE_TYPE_ALERT and path_index == 0 else None
@@ -198,9 +201,10 @@ class CasperNaviPreview:
     return min(active, default=(0, 0.0))
 
   def bump_distance(self, total_distance):
-    """Distance to the next speed bump, or 0. A bump listed on a motorway belongs to another road."""
-    ahead = [p for p in self.bumps if 0 < p - total_distance <= BUMP_LOOKAHEAD_M and self._road_type(p) != ROAD_TYPE_MOTORWAY]
-    return min(ahead) - total_distance if ahead else 0.0
+    """Distance to where the next speed bump is surely passed, or 0. It may already come BUMP_ZONE_M before that.
+    A bump listed on a motorway belongs to another road."""
+    ahead = [p + BUMP_PAST_M - total_distance for p in self.bumps if self._road_type(p) != ROAD_TYPE_MOTORWAY]
+    return min((distance for distance in ahead if 0 < distance <= BUMP_LOOKAHEAD_M), default=0.0)
 
   def _road_type(self, position):
     return next((road_type for start, road_type, _ in reversed(self.roads) if start <= position), None)

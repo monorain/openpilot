@@ -2119,7 +2119,8 @@ class CarrotServ:
         self.autoNaviSpeedCtrlEnd, self.autoNaviSpeedDecelRate))
 
     if vehicle_bump_active:
-      vehicle_bump_speed = self.calculate_current_speed(vehicle_bump_dist,
+      # Reach the target where the bump may first come and hold it until the bump is passed.
+      vehicle_bump_speed = self.calculate_current_speed(vehicle_bump_dist - getattr(CS, "speedBumpZone", 0.0),
                                                         self.autoNaviSpeedBumpSpeed,
                                                         self.autoNaviSpeedBumpTime,
                                                         self.autoNaviSpeedDecelRate)

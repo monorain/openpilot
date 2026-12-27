@@ -344,7 +344,7 @@ Speed-bump control uses `AutoNaviSpeedBumpTime`, `AutoNaviSpeedBumpSpeed`, and `
 The **gasoline Casper** receives the stock speed-bump previews on CAN `0x40C`.
 
 - It slows when `AutoNaviSpeedCtrlMode` is `2` or higher. `VehicleNaviCanControl` is not needed.
-- In the recorded drives the real bump came about 6–23 m before the announced position, so the remaining distance is taken 12 m shorter. It can still be off by several metres.
+- In the recorded drives 26 of 29 clear shakes came between 20 m before and 5 m after the announced position, differently each time. Slowing therefore ends before the point 20 m ahead of it, and the target speed is held until 5 m past it (with the default `AutoNaviSpeedBumpEndDistance`). The car does not brake hard and release right in front of the bump.
 - Only the nearest bump within 300 m is used. Bumps on a motorway are ignored.
 - When the navigation sends the road ahead again after a turn or a new route, all earlier bumps are dropped. Until then the car can slow down for a bump on a road it will not take.
 - The countdown and the cancel request (`VehicleNaviDecelCancel`) are not supported. Pressing the accelerator stops the slowing.

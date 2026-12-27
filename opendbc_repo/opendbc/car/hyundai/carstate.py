@@ -9,7 +9,7 @@ from opendbc.car import Bus, create_button_events, structs, DT_CTRL
 from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.carlog import carlog
 from opendbc.car.hyundai.hyundaicanfd import CanBus
-from opendbc.car.hyundai.casper_navi import NAVI_CURVE_MSG, NAVI_PREVIEW_MSG, NAVI_SEGMENT_MSG, CasperNaviPreview
+from opendbc.car.hyundai.casper_navi import BUMP_ZONE_M, NAVI_CURVE_MSG, NAVI_PREVIEW_MSG, NAVI_SEGMENT_MSG, CasperNaviPreview
 from opendbc.car.hyundai.casper_sign import SIGN_MSG, CasperSignLimit, NaviRaiseCheck, TurnWatch
 from opendbc.car.hyundai.casper_scc import CasperSccMonitor
 from opendbc.car.hyundai.navi_speedcam import SpeedcamPolicy
@@ -1095,6 +1095,7 @@ class CarState(CarStateBase):
       ret.vehicleNaviMergeSpeed = self.casper_navi.merge_speed(self.totalDistance)
       ret.speedBumpDistance = self.casper_navi.bump_distance(self.totalDistance)
       ret.speedBumpAnyMode = True
+      ret.speedBumpZone = BUMP_ZONE_M
       self.casper_navi.update_curves(cp, self.totalDistance, self._decode_hyundai_navi_curvature)
       ret.vehicleNaviMergeDistance = self.casper_navi.merge_distance(self.totalDistance)
       if self.casper_curve_enabled:
