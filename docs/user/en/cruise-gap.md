@@ -153,11 +153,11 @@ With method 2 there is one recorded start of this car without the pedal, after a
 
 It acts once per stop, when all of these hold:
 
-- The same car ahead, seen standing for at least 1 s, has moved 50 cm away and is still moving.
-- Acceleration has been requested for 0.2 s in total while the car is fully stopped. Pauses of up to 0.2 s in the request are ignored.
+- The same car ahead, seen standing for at least 1 s, has moved 30 cm away and is still moving.
+- Acceleration is requested while the car is fully stopped. Method `1` needs 0.2 s of it in total (pauses of up to 0.2 s in the request are ignored); method `2` does not wait.
 - No pedal or cruise button is pressed, and neither soft hold nor auto hold is active.
 
-If the tracked car changes to something nearer, it still counts as leaving when it is at least 50 cm beyond the original standing position and moving away. Something farther away must first be seen standing for 1 s again.
+If the tracked car changes to something nearer, it still counts as leaving when it is at least 30 cm beyond the original standing position and moving away. Something farther away must first be seen standing for 1 s again.
 
 If a condition fails or the car moves meanwhile, normal signals return at once. Method 2, however, completes its signal when only the acceleration request pauses. It does nothing at a light without a car ahead.
 

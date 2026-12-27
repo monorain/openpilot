@@ -39,7 +39,7 @@ def test_restarts_once_when_the_lead_leaves_and_the_car_does_not():
   restart = stopped()
   sent, lead = drive(restart, 4, lead_speed=1.0)
   first = next(i for i, (off, _) in enumerate(sent) if off)
-  assert first * 0.02 == pytest.approx(0.5, abs=0.05)  # 0.5 m at 1 m/s; the request was already ignored for longer than 0.2 s
+  assert first * 0.02 == pytest.approx(0.3, abs=0.05)  # 0.3 m at 1 m/s; the request was already ignored for longer than 0.2 s
   assert off_count(sent) == 27 or off_count(sent) == 28  # 0.55 s
   assert all(sent[first + i] == (True, 0.0) for i in range(off_count(sent)))
   after = [accel for _, accel in sent[first + off_count(sent):]]
@@ -78,10 +78,23 @@ def departed():
   return restart, lead
 
 
-def test_waits_before_the_pulse():
+@pytest.mark.parametrize("method, first", [(CRUISE_OFF, 9), (STOP_REQ, 0)])  # the tenth message, 0.2 s; the first one
+def test_wait_before_the_pulse(method, first):
   restart, lead = departed()
-  sent, _ = drive(restart, 1, lead=lead, lead_speed=1.0)
-  assert next(i for i, (off, _) in enumerate(sent) if off) == 9  # the tenth message, 0.2 s
+  sent, _ = drive(restart, 1, method=method, lead=lead, lead_speed=1.0)
+  assert next(i for i, (off, _) in enumerate(sent) if off) == first
+
+
+@pytest.mark.parametrize("gone, pulse", [(0.25, False), (0.35, True)])
+def test_lead_distance_that_counts_as_leaving(gone, pulse):
+  restart = stopped(method=STOP_REQ)
+  sent, _ = drive(restart, gone, method=STOP_REQ, lead_speed=1.0)
+  assert bool(off_count(sent)) == pulse
+
+
+def test_stop_req_pulse_needs_an_acceleration_request():
+  restart = stopped(method=STOP_REQ)
+  assert off_count(drive(restart, 5, method=STOP_REQ, stopping=True, accel=-0.5, lead_speed=1.0)[0]) == 0
 
 
 def test_car_that_follows_by_itself_is_left_alone():
@@ -124,7 +137,7 @@ def test_nearer_target_does_not_hide_the_departure():
 def test_nearer_target_must_itself_be_leaving(new_lead):
   restart = stopped(lead=3.0)
   drive(restart, 2.2, stopping=True, accel=-0.5, lead=3.0, lead_speed=1.5)
-  assert off_count(drive(restart, 1, **new_lead)[0]) == 0
+  assert off_count(drive(restart, 0.6, **new_lead)[0]) == 0  # the last one moved 0.24 m
 
 
 @pytest.mark.parametrize("gap", [0, 0.1, 0.5])
@@ -167,7 +180,7 @@ def test_stop_req_pulse_holds_then_accelerates(off_time, frames):
 def test_stop_req_pulse_is_completed_when_the_request_pauses(pause):
   restart = stopped(method=STOP_REQ, off_time=0.1)
   args = dict(method=STOP_REQ, off_time=0.1, lead_speed=1.0)
-  sent, lead = drive(restart, 0.54, **args)
+  sent, lead = drive(restart, 0.34, **args)
   assert 0 < off_count(sent) < 5
   after, lead = drive(restart, 0.2, lead=lead, **(args | pause))
   assert off_count(sent + after) == 5

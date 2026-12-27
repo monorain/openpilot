@@ -23,8 +23,10 @@ REARM_MS = 1.0              # one attempt per stop
 LEAD_STEADY_S = 1.0         # the lead must first be seen standing: a lost target must not count as a departure
 LEAD_STEADY_MS = 0.3
 LEAD_JUMP_M = 1.0
-LEAD_GONE_M = 0.5
-WAIT_S = 0.2                # give the ESC this long to follow the acceleration request by itself. Recorded: ignored every time
+LEAD_GONE_M = 0.3
+# How long the ESC may follow the acceleration request by itself. Recorded: ignored every time, so STOP_REQ does not wait. CRUISE_OFF ends
+# when the request pauses, and a new request does so within 0.06 s: starting at once would waste the only attempt.
+WAIT_S = {CRUISE_OFF: 0.2, STOP_REQ: 0.0}
 PAUSE_S = 0.2               # the planner drops a new request for about 0.06 s at a time; that does not start the wait again
 RESUME_ACCEL = 0.3          # first request after the pulse, then at most RESUME_JERK
 RESUME_JERK = 1.0
@@ -105,7 +107,7 @@ class CasperRestart:
         self.wait = 0.0
       elif requested:
         self.wait += DT
-      if self.wait > WAIT_S - DT / 2 and requested and departing:
+      if self.wait > WAIT_S[method] - DT / 2 and requested and departing:
         self.used = True
         self.off = pulse_time
         self.pulse = method
