@@ -20,6 +20,8 @@ of the 18 passed at 10 km/h or more the car shook clearly, 6-23 m before the ann
 With two more drives 26 of 29 clear shakes peaked 20 m before to 5 m after it, so the target speed is held over that whole stretch.
 """
 
+import math
+
 from opendbc.car.hyundai.navi_speedcam import KIND_MOBILE_ZONE, decode_camera_profile
 
 NAVI_SEGMENT_MSG = "NAVI_SEGMENT_40A"
@@ -168,6 +170,12 @@ class CasperNaviPreview:
     restarted = self.restarted_at is not None and total_distance - self.restarted_at <= LEFT_ROAD_M
     on_ramp = bool(self.roads) and self.roads[0][0] <= total_distance and self.roads[0][1] == ROAD_TYPE_RAMP
     return restarted or on_ramp
+
+  def left_road_at(self, total_distance):
+    """Where the car last turned off its road; on a ramp, here. The road it is on now begins after that."""
+    if self.roads and self.roads[0][0] <= total_distance and self.roads[0][1] == ROAD_TYPE_RAMP:
+      return total_distance
+    return -math.inf if self.restarted_at is None else self.restarted_at
 
   def merge_speed(self, total_distance):
     """On a ramp: the higher limit of the motorway it leads to within MERGE_AHEAD_M. On a motorway -1, else 0."""

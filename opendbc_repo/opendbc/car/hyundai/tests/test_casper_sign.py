@@ -1,3 +1,4 @@
+import math
 from types import SimpleNamespace
 
 import pytest
@@ -258,6 +259,43 @@ def test_sign_of_the_road_just_left_is_not_kept(monkeypatch, road):
   assert car.drive(5, sign=50, navi=80) == NAVI_80
 
 
+@pytest.mark.parametrize("turn", [dict(road=TURNED_OFF), dict(yaw=-40, blinker=True)])
+def test_sign_read_soon_after_turning_off_is_kept(monkeypatch, turn):
+  # Recorded: out of a side street, the sign 50 from 214 m after the turn, then 80 from the navigation.
+  car = Car(monkeypatch)
+  car.drive(40, sign=0, **turn)
+  car.drive(20, sign=0)
+  assert car.drive(120, sign=50) == SIGN_50
+  assert car.drive(5, sign=50, navi=80) == SIGN_50  # within LEFT_ROAD_M of the turn
+  assert car.drive(500, sign=80, navi=80) == SIGN_50  # the earlier turn does not end it
+  assert car.drive(45, sign=80, navi=80, road=TURNED_OFF) == SIGN_50  # the next one does
+  assert car.drive(10, sign=80, navi=80) == NAVI_80
+
+
+def test_second_turn_soon_after_the_first_forgets_the_sign(monkeypatch):
+  car = Car(monkeypatch)
+  car.drive(20, sign=0, road=TURNED_OFF)
+  assert car.drive(120, sign=50) == SIGN_50
+  car.drive(5, sign=50, road=TURNED_OFF)
+  assert car.drive(5, sign=50, navi=80) == NAVI_80
+
+
+@pytest.mark.parametrize("after", [1, 300])  # also when the turn itself is out of the 200 m window
+def test_turn_with_blinker_forgets_the_sign(monkeypatch, after):
+  car = Car(monkeypatch)
+  assert car.drive(130, sign=50) == SIGN_50
+  car.drive(40, sign=50, yaw=-40, blinker=True)
+  car.drive(after, sign=50)
+  assert car.drive(5, sign=50, navi=80) == NAVI_80
+
+
+def test_sign_on_a_ramp_does_not_hold_the_motorway_back(monkeypatch):
+  car = Car(monkeypatch)
+  car.drive(100, sign=0, road=RAMP)
+  assert car.drive(250, sign=50) == SIGN_50
+  assert car.drive(5, sign=50, navi=80) == NAVI_80
+
+
 def test_unconfirmed_sign_does_not_hold_the_navigation_back(monkeypatch):
   car = Car(monkeypatch)
   car.drive(90, sign=50)
@@ -289,17 +327,17 @@ def test_kept_sign_follows_the_setting(monkeypatch):
 @pytest.mark.parametrize("kph, seconds, kept", [(69, 60, 50), (70, 4.9, 50), (70, 5.1, 0), (90, 5.1, 0)])
 def test_driving_at_the_navigation_limit_confirms_it(kph, seconds, kept):
   check, distance = NaviRaiseCheck(), 200.0
-  assert check.update(distance, 50, 0.0, 50, 0, False, 50)[0] == 0
-  assert check.update(distance, 80, distance, 0, 80, False, 50)[0] == 50
+  assert check.update(distance, 50, 0.0, 50, 0, -math.inf, 50)[0] == 0
+  assert check.update(distance, 80, distance, 0, 80, -math.inf, 50)[0] == 50
   for _ in range(round(seconds * 100)):
     distance += kph / 360
-    result, _ = check.update(distance, 80, 200.0, 0, 80, False, kph)
+    result, _ = check.update(distance, 80, 200.0, 0, 80, -math.inf, kph)
   assert result == kept
 
 
 def test_overtaking_briefly_does_not_confirm_it():
   check = NaviRaiseCheck()
-  check.update(200.0, 50, 0.0, 50, 0, False, 50)
+  check.update(200.0, 50, 0.0, 50, 0, -math.inf, 50)
   for i in range(3000):
-    kept, _ = check.update(200.0 + i / 6, 80, 200.0, 0, 80, False, 75 if i % 500 < 450 else 60)
+    kept, _ = check.update(200.0 + i / 6, 80, 200.0, 0, 80, -math.inf, 75 if i % 500 < 450 else 60)
   assert kept == 50

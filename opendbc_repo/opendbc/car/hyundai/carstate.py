@@ -1075,8 +1075,9 @@ class CarState(CarStateBase):
         lead_kph = (ret.vEgo + self.scc11["ACC_ObjRelSpd"]) * CV.MS_TO_KPH
       sign_limit = self.casper_sign.update(cp_cam, self.totalDistance, left_road, lead_kph, int(ret.speedLimit))
       if self.casper_sign_enabled:
+        left_at = max(self.casper_navi.left_road_at(self.totalDistance), self.casper_turn.turned_at())
         kept_sign, sign_limit = self.casper_navi_raise.update(self.totalDistance, self.casper_sign.speed, self.casper_sign.since, sign_limit,
-                                                             int(ret.speedLimit), left_road, ret.vEgo * CV.MS_TO_KPH)
+                                                             int(ret.speedLimit), left_at, ret.vEgo * CV.MS_TO_KPH)
       else:
         self.casper_navi_raise, kept_sign = NaviRaiseCheck(), 0
       if kept_sign > 0 and ret.speedLimit > 0:

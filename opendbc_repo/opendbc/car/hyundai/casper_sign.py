@@ -24,6 +24,7 @@ LEAD_FASTER_KPH = 20            # traffic ahead this much faster than the sign c
 TURN_WINDOW_M = 200.0
 TURN_STEP_M = 5.0
 TURN_MIN_DEG = 25.0             # recorded turns into another road: 34 and 50 degrees
+TURN_REST_DEG = 10.0            # the turn is over where less than this is left of it
 
 RAISE_KPH = 20                  # a navigation limit this much above the sign in use is not believed at once
 RAISE_AFTER_SIGN_M = 30.0       # the camera may drop the sign just before the navigation limit arrives
@@ -54,6 +55,12 @@ class TurnWatch:
   def turned(self):
     headings = [heading for _, heading, _ in self.samples]
     return any(blinker for *_, blinker in self.samples) and max(headings) - min(headings) >= TURN_MIN_DEG
+
+  def turned_at(self):
+    """Where the turn ended, -inf without one."""
+    if not self.turned():
+      return -math.inf
+    return next(position for position, heading, _ in reversed(self.samples) if abs(heading - self.heading) >= TURN_REST_DEG)
 
 
 class CasperSignLimit:
@@ -106,23 +113,23 @@ class NaviRaiseCheck:
     self.sign = (0, 0.0, 0.0)   # last sign in use without a navigation limit, where its reading began and where it was last in use
     self.left_at = -math.inf    # where the car was last leaving a road or on a ramp: an earlier sign does not count for this road
     self.kept = 0
+    self.kept_at = 0.0
     self.echo = 0               # the navigation value in doubt, which the camera repeats
     self.release_from = None
     self.driven_frames = 0
 
-  def update(self, total_distance, reading, reading_since, sign_limit, navi_limit, left_road, v_ego_kph):
+  def update(self, total_distance, reading, reading_since, sign_limit, navi_limit, left_at, v_ego_kph):
     """(sign to keep instead of the navigation limit or 0, sign_limit without the repeated navigation value)."""
     if not self.kept and reading != self.echo:
       self.echo = 0
     if self.echo and reading == self.echo:
       sign_limit = 0
-    if left_road:
-      self.left_at = total_distance
+    self.left_at = max(self.left_at, left_at)
 
     if self.kept:
       self.kept = sign_limit or self.kept
       self.echo = navi_limit or self.echo
-      if not left_road and navi_limit > 0:
+      if self.left_at <= self.kept_at and navi_limit > 0:  # a road left before this sign was kept does not end it
         self.release_from = None
       elif self.release_from is None:
         self.release_from = total_distance
@@ -136,6 +143,6 @@ class NaviRaiseCheck:
     else:
       sign, since, used_at = self.sign
       if 0 < sign <= navi_limit - RAISE_KPH and total_distance - used_at <= RAISE_AFTER_SIGN_M and since > self.left_at:
-        self.kept, self.echo, self.release_from, self.driven_frames = sign, navi_limit, None, 0
+        self.kept, self.kept_at, self.echo, self.release_from, self.driven_frames = sign, total_distance, navi_limit, None, 0
       self.sign = (0, 0.0, 0.0)  # decided once, when the navigation limit arrives
     return self.kept, sign_limit

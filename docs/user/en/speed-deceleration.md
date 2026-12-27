@@ -296,7 +296,7 @@ For `-1`, a non-negative offset selects limit + offset; a negative offset select
 
 Gasoline Casper only; on by default. On roads where the stock navigation sends no limit, the speed limit sign read by the stock front camera is used as the road limit. `AutoRoadSpeedAdjust` decides how it changes the set speed, so nothing changes while that setting or `AutoSpeedUptoRoadSpeedLimit` is `0`.
 
-- A limit from the stock or an external navigation wins, with one exception. When the stock navigation starts to report at least 20 km/h more than the sign in use, it may be the limit of a main road running alongside, so the sign is kept. Neither the set speed nor the `RES` speed rises. The navigation is used again after any of these:
+- A limit from the stock or an external navigation wins, with one exception. When the stock navigation starts to report at least 20 km/h more than the sign in use, it may be the limit of a main road running alongside, so the sign is kept. This needs a sign first read after the last turn, and not on a ramp. Neither the set speed nor the `RES` speed rises. The navigation is used again after any of these:
   - 50 m driven after leaving the road or entering a ramp
   - a navigation limit less than 20 km/h above the sign, or none for 50 m
   - 5 seconds at no less than 10 km/h below the navigation limit. If the limit really rose, speed up with `+` or the accelerator.
