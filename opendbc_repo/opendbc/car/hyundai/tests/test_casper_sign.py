@@ -341,3 +341,15 @@ def test_overtaking_briefly_does_not_confirm_it():
   for i in range(3000):
     kept, _ = check.update(200.0 + i / 6, 80, 200.0, 0, 80, -math.inf, 75 if i % 500 < 450 else 60)
   assert kept == 50
+
+
+@pytest.mark.parametrize("sign, during", [(60, (60, True, False)), (80, (80, True, True)), (100, (80, True, True))])
+def test_only_a_lower_sign_replaces_a_held_section_limit(monkeypatch, sign, during):
+  car = Car(monkeypatch)
+  car.drive(1, road="0000008a32000000")  # motorway, 80
+  assert car.drive(800, navi=80, camera=True) == (80, False, True)
+  assert car.drive(1, navi=80, camera=True, road="0000800000200000") == (80, False, True)  # the navigation lost the road
+  assert car.drive(50, sign=sign) == (80, True, True)
+  assert car.drive(100, sign=sign) == during
+  assert car.drive(10, sign=0) == (80, True, True)
+  assert car.drive(1, sign=0, road="0000004a35400000") == NONE

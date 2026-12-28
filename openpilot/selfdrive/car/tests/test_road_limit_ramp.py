@@ -360,3 +360,13 @@ def test_navigation_raises_once_the_kept_sign_ends():
   helper = make_sign(62, limit=60, offset=12)
   speed = feed(helper, 62, 50, sign=True)
   assert feed(helper, speed, 80, sign=False) == 92
+
+
+def test_held_section_limit_leaves_the_set_speed_alone():
+  # A section enforcement the navigation lost in a tunnel: the car reports its limit as a cap, marked like a sign.
+  helper = make_sign(92, limit=80, offset=12)
+  assert feed(helper, 92, 80, sign=False) == 92
+  assert feed(helper, 92, 80, sign=True) == 92
+  assert feed(helper, 85, 80, sign=True) == 85  # set lower by the driver
+  assert feed(helper, 85, 80, sign=False, stock=False) == 85
+  assert feed(helper, 85, 80, sign=False) == 85  # the navigation is back with the same limit

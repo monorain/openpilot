@@ -115,6 +115,8 @@ A warning that also carries a fixed, signal, or rear camera always decelerates, 
 
 The **gasoline Casper** receives the stock previews on CAN `0x40C`. A mobile zone raises no stock warning of its own there, so the limit and distance of the preview are used directly.
 
+When the stock navigation loses the road during average speed enforcement, for example in a tunnel, and its warning ends, the target speed is held until the navigation finds the road again. Pressing `RES/+` with cruise on, or driving 10 km, ends it. The set speed does not change.
+
 - It decelerates only when `AutoNaviSpeedCtrlMode` is `3` and `VehicleSpeedCameraControlMode` is not `0`. `VehicleNaviCanControl` is not needed.
 - Slowing starts `limit × VehicleSpeedCameraDistanceTime` before the enforcement point and ends about 30 m past it. The length of the zone is not received.
 - Fixed and signal cameras still decelerate only while the stock warning is on; a preview with the same limit replaces the virtual distance with the real one.

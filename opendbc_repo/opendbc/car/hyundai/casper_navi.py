@@ -18,6 +18,10 @@ large a radius: the driven one was 0.73 of it in all 52 curves below 300 m (medi
 0x40C also announces speed bumps, as value 6. In 83 minutes 83 announcements came, all on roads of type 1 or 4 without a limit. In 8
 of the 18 passed at 10 km/h or more the car shook clearly, 6-23 m before the announced position (median 12); random places 19%.
 With two more drives 26 of 29 clear shakes peaked 20 m before to 5 m after it, so the target speed is held over that whole stretch.
+
+When the navigation cannot place the car on a road it sends an entry at offset 0 with road type 0 and ends a running camera warning
+0.1 s later. Recorded once in a section enforcement, in a tunnel 1.5 km after its first camera: the road came back 3.1 km later, at the
+exit. The other way through that tunnel the warning lasted for all 4.5 km between the two cameras.
 """
 
 import math
@@ -52,6 +56,9 @@ BUMP_ZONE_M = BUMP_EARLY_M + BUMP_PAST_M
 BUMP_MERGE_M = 10.0              # recorded: the closest two bumps were 27 m apart
 BUMP_LOOKAHEAD_M = 300.0         # enough to slow from 85 to 28 km/h at 1 m/s^2
 WARNING_LEAD_M_PER_KPH = 9.0  # a warning starts 7-8 m per km/h of the limit before its camera
+ROAD_TYPE_NONE = 0
+SECTION_LOST_FRAMES = 100     # the road is lost up to this long before the warning ends (recorded: 0.1 s)
+SECTION_HOLD_M = 10000.0      # give up when the road does not come back
 
 
 class CasperNaviPreview:
@@ -69,6 +76,9 @@ class CasperNaviPreview:
     self.previous_curves = {}
     self.curve_choice = None
     self.curve_frame = 0
+    self.road_lost_frame = None  # when the navigation lost the road; None while it knows one
+    self.section_warning = None  # (limit, position where the current warning began)
+    self.section_hold = None     # (limit, position where the warning was lost)
 
   def _is_repeat(self, message, key):
     last_key, last_frame = self.last_seen.get(message, (None, 0))
@@ -85,6 +95,10 @@ class CasperNaviPreview:
       # A late copy must not clear the previews that already followed the first one.
       if self._is_repeat(NAVI_SEGMENT_MSG, (offset, counter)):
         continue
+      if road_type != ROAD_TYPE_NONE:
+        self.road_lost_frame = None
+      elif offset == 0 and self.road_lost_frame is None:
+        self.road_lost_frame = self.frame
       if offset == 0:
         self.cameras = []
         self.bumps = []
@@ -164,6 +178,27 @@ class CasperNaviPreview:
         camera["target"] = target
         return
     self.cameras.append({"kind": kind, "speed": speed, "target": target})
+
+  def held_section_limit(self, warning_speed, total_distance, speed_up):
+    """Limit of a section enforcement whose warning ended only because the navigation lost the road, else 0.
+
+    A warning that goes on well past its first camera is a section. The limit is held until the navigation knows the road again or warns
+    again, the driver asks for more speed (speed_up) or SECTION_HOLD_M is over. Call once per frame, after update()."""
+    if warning_speed > 0:
+      if self.section_warning is None or self.section_warning[0] != warning_speed:
+        self.section_warning = (warning_speed, total_distance)
+      self.section_hold = None
+      return 0
+    if self.section_warning is not None:
+      limit, start = self.section_warning
+      self.section_warning = None
+      if (self.road_lost_frame is not None and self.frame - self.road_lost_frame <= SECTION_LOST_FRAMES and
+          total_distance - start > limit * WARNING_LEAD_M_PER_KPH):
+        self.section_hold = (limit, total_distance)
+    if self.section_hold is not None and (self.road_lost_frame is None or speed_up or
+                                          total_distance - self.section_hold[1] > SECTION_HOLD_M):
+      self.section_hold = None
+    return 0 if self.section_hold is None else self.section_hold[0]
 
   def left_road(self, total_distance):
     """The car just turned off its road or is on a ramp. Unknown (nothing received yet) counts as staying on the road."""

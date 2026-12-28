@@ -1067,6 +1067,11 @@ class CarState(CarStateBase):
 
     if self.casper_navi is not None:
       self.casper_navi.update(cp, self.totalDistance)
+      # RES with cruise off only switches it back on.
+      speed_up = ret.cruiseState.enabled and self.cruise_buttons[-1] == Buttons.RES_ACCEL != prev_cruise_buttons
+      held_section = self.casper_navi.held_section_limit(ret.speedLimit if speed_limit_cam else 0, self.totalDistance, speed_up)
+    else:
+      held_section = 0
     if self.casper_sign is not None:
       self.casper_turn.update(self.totalDistance, ret.yawRate, ret.leftBlinker or ret.rightBlinker)
       left_road = self.casper_navi.left_road(self.totalDistance) or self.casper_turn.turned()
@@ -1088,6 +1093,9 @@ class CarState(CarStateBase):
       elif self.casper_sign_enabled and sign_limit > 0 and ret.speedLimit == 0 and not speed_limit_cam:
         ret.speedLimit = sign_limit
         ret.speedLimitFromSign = True
+    if held_section > 0 and not 0 < ret.speedLimit < held_section:  # a lower sign lowers the set speed instead
+      # Only a cap, like a camera warning: marked as a sign, it leaves the road limit and the set speed alone.
+      ret.speedLimit, ret.speedLimitFromSign, speed_limit_cam = held_section, True, True
     self.update_speed_limit(ret, speed_limit_cam)
     if self.casper_navi is not None:
       # Mobile zones raise no Navi_HU warning. carrot_serv applies them when AutoNaviSpeedCtrlMode is 3.

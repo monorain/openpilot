@@ -411,3 +411,96 @@ def test_other_cars_get_no_bumps(monkeypatch):
   car = Car(monkeypatch, car=CAR.HYUNDAI_SONATA)
   ret = car.send(PREVIEW, bump(100))
   assert (ret.speedBumpDistance, ret.speedBumpZone, ret.speedBumpAnyMode) == (0, 0, False)
+
+
+# Recorded in a tunnel, 1.5 km after the first camera of a section enforcement: no road, and 0.1 s later no warning.
+ROAD_LOST = bytes.fromhex("0000800000200000")
+WARNING_80 = bytes.fromhex("5050d04c00000000")
+ROAD_80 = bytes.fromhex("5050d02c00000000")
+NO_LIMIT = bytes.fromhex("0050d02c00000000")
+RAMP_40 = bytes.fromhex("0000004a35400000")
+
+
+def section_car(monkeypatch, warned=2070, **settings):
+  car = Car(monkeypatch, **settings)
+  car.send(SEGMENT, road(0, 2, 80))
+  car.send(NAVI_HU, WARNING_80)
+  assert car.drive(warned).speedLimit == 80
+  return car
+
+
+def limit(ret):
+  return ret.speedLimit, ret.speedLimitDistance, ret.speedLimitFromSign
+
+
+def buttons(car, value, cruise):
+  scc = car.packer.make_can_msg("SCC12", 0, {"ACCMode": int(cruise)})
+  tcs = car.packer.make_can_msg("TCS13", 0, {"ACC_REQ": int(cruise)})
+  return car.step((scc[0], scc[1]), (tcs[0], tcs[1]), (0x4F1, car.packer.make_can_msg("CLU11", 0, {"CF_Clu_CruiseSwState": value})[1]))
+
+
+def test_section_limit_is_held_while_the_navigation_lost_the_road(monkeypatch):
+  car = section_car(monkeypatch)
+  assert limit(car.step()) == (80, 1, False)
+  for ret in (car.send(SEGMENT, ROAD_LOST), car.step((NAVI_HU, ROAD_80)), car.drive(5), car.send(NAVI_HU, NO_LIMIT), car.drive(3140)):
+    assert ret.speedLimit == 80 and ret.speedLimitDistance == 1  # without a gap
+  assert ret.speedLimitFromSign  # a cap: the road limit and the set speed stay
+  assert limit(car.send(SEGMENT, RAMP_40)) == (0, 0, False)
+  assert limit(car.send(NAVI_HU, bytes.fromhex("2853d02c00000000"))) == (40, 0, False)
+
+
+def test_section_that_ends_on_a_known_road_is_not_held(monkeypatch):
+  car = section_car(monkeypatch, warned=5150)
+  assert limit(car.step((NAVI_HU, ROAD_80))) == (80, 0, False)
+  assert limit(car.send(SEGMENT, ROAD_LOST)) == (80, 0, False)  # lost only afterwards
+
+
+@pytest.mark.parametrize("warned", [68, 140, 600, 715])
+def test_warning_of_a_single_camera_is_not_held(monkeypatch, warned):
+  car = section_car(monkeypatch, warned=warned)
+  car.send(SEGMENT, ROAD_LOST)
+  assert limit(car.step((NAVI_HU, NO_LIMIT))) == (0, 0, False)
+
+
+def test_road_lost_long_before_the_warning_ends_is_not_held(monkeypatch):
+  car = section_car(monkeypatch)
+  car.send(SEGMENT, ROAD_LOST)
+  car.drive(60)
+  assert limit(car.step((NAVI_HU, NO_LIMIT))) == (0, 0, False)
+
+
+def test_held_section_gives_up_after_10_km(monkeypatch):
+  car = section_car(monkeypatch)
+  car.send(SEGMENT, ROAD_LOST)
+  car.step((NAVI_HU, NO_LIMIT))
+  assert car.step(move=9999.0).speedLimit == 80
+  assert car.step(move=2.0).speedLimit == 0
+  assert car.drive(1).speedLimit == 0
+
+
+def test_new_warning_replaces_the_held_section(monkeypatch):
+  car = section_car(monkeypatch)
+  car.send(SEGMENT, ROAD_LOST)
+  car.step((NAVI_HU, NO_LIMIT))
+  ret = car.step((NAVI_HU, navi_hu(60, camera=True)))
+  assert (ret.speedLimit, ret.speedLimitFromSign) == (60, False)
+  assert limit(car.step((NAVI_HU, NO_LIMIT))) == (0, 0, False)
+
+
+@pytest.mark.parametrize("button, cruise, held", [(1, True, False), (1, False, True), (2, True, True), (3, True, True), (0, True, True)])
+def test_only_res_with_cruise_on_ends_the_held_section(monkeypatch, button, cruise, held):
+  car = section_car(monkeypatch)
+  car.send(SEGMENT, ROAD_LOST)
+  car.step((NAVI_HU, NO_LIMIT))
+  assert buttons(car, 0, cruise).cruiseState.enabled == cruise
+  assert buttons(car, button, cruise).speedLimit == (80 if held else 0)
+  assert buttons(car, button, True).speedLimit == (80 if held else 0)  # cruise comes back while RES is still pressed
+  assert buttons(car, 0, True).speedLimit == (80 if held else 0)
+
+
+def test_other_cars_hold_no_section(monkeypatch):
+  car = Car(monkeypatch, car=CAR.HYUNDAI_SONATA)
+  car.send(NAVI_HU, WARNING_80)
+  car.drive(2070)
+  car.send(SEGMENT, ROAD_LOST)
+  assert car.step((NAVI_HU, NO_LIMIT)).speedLimit == 0
