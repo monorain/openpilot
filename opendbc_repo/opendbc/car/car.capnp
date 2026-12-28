@@ -338,6 +338,7 @@ struct CarState {
   vehicleNaviMergeDistance @155 :Float32; # m to the motorway of vehicleNaviMergeSpeed; 0 when unknown or a tight curve is still ahead on the ramp
   speedBumpAnyMode @156 :Bool; # speedBumpDistance is used without VehicleNaviCanControl: gasoline Casper, which has no CAN-FD route data
   speedBumpZone @157 :Float32; # m before the end of speedBumpDistance where the bump may already come: its position is not exact. 0 = exact
+  tollgateDistance @158 :Float32; # m to the toll gate ahead from the stock navigation; held at 1 until it is passed, 0 without one
 
   struct VehicleNaviExitPoint {
     source @0 :UInt8; # 1 stub (0x09A/0x4B5 branch point), 2 taper (0x094 ptype 16 lane zone start)

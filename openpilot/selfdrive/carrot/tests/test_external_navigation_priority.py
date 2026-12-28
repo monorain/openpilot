@@ -397,3 +397,45 @@ def test_accelerator_overrides_the_casper_bump(navigation_update):
   assert update().desiredSpeed == 28
   CS.gasPressed = True
   assert (update().desiredSpeed, update().desiredSource) == (40, "gas")
+
+
+@pytest.mark.parametrize("setting, speed", [(0, 200), (50, 50), (80, 80), (30, 30), (10, 30), (-1, 200)])
+def test_tollgate_speed_setting(navigation_update, setting, speed):
+  serv, CS, update = navigation_update
+  update.values.update(TollgateSpeed=setting, VehicleNaviCanControl=0, AutoNaviSpeedCtrlMode=0, AutoNaviSpeedDecelRate=100)
+  serv.update_params()
+  CS.vEgo = 90 / 3.6
+  desired = {}
+  for distance in (1939, 300, 100, 16, 1, 0):
+    CS.tollgateDistance = distance
+    result = update()
+    desired[distance] = result.desiredSpeed
+    if distance == 1:
+      assert result.desiredSource == ("hda_toll" if speed < 200 else "road")
+      assert result.activeCarrot == 0  # no HDA icon or navigation state
+  assert desired[16] == desired[1] == speed  # reached 2 s before it
+  assert desired[1939] >= 200 and desired[0] == 200
+  if 0 < speed < 200:
+    assert desired[300] > desired[100] >= speed
+
+
+def test_accelerator_overrides_the_tollgate(navigation_update):
+  serv, CS, update = navigation_update
+  update.values.update(TollgateSpeed=50, VehicleNaviCanControl=0)
+  serv.update_params()
+  CS.vEgo, CS.tollgateDistance = 70 / 3.6, 10
+  assert update().desiredSpeed == 50
+  CS.gasPressed = True
+  assert (update().desiredSpeed, update().desiredSource) == (70, "gas")
+  CS.gasPressed = False
+  assert update().desiredSpeed == 70
+
+
+def test_external_navigation_takes_over_from_the_tollgate(navigation_update):
+  serv, CS, update = navigation_update
+  update.values.update(TollgateSpeed=50)
+  serv.update_params()
+  CS.vEgo, CS.tollgateDistance = 70 / 3.6, 10
+  assert serv._vehicle_tollgate_speed(CS) == 50
+  serv.external_navigation_active = True
+  assert serv._vehicle_tollgate_speed(CS) == 250

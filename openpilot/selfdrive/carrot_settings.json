@@ -319,7 +319,8 @@
                 "RoadSignSpeedLimit",
                 "RampMergeSpeedLimit",
                 "RampMergeSpeedPercent",
-                "RampMergeStartDistance"
+                "RampMergeStartDistance",
+                "TollgateSpeed"
               ]
             },
             {
@@ -5047,6 +5048,24 @@
       "unit": 10,
       "display_unit": "distanceM",
       "risk": "high"
+    },
+    {
+      "group": "감속제어",
+      "name": "TollgateSpeed",
+      "title": "톨게이트 통과 속도(0)",
+      "descr": "순정 내비가 예고한 톨게이트 앞에서 이 속도까지 줄이고, 지나면 원래 속도로 돌아감.\n0: 사용 안 함\n30 미만은 30으로 적용함.\n차로마다 다른 제한속도는 알 수 없으므로 표지판 확인 필요.\n가솔린 캐스퍼 전용.",
+      "related": ["AutoNaviSpeedDecelRate"],
+      "egroup": "SPEED",
+      "etitle": "Toll Gate Speed(0)",
+      "edescr": "Slow to this speed for a toll gate announced by the stock navigation, then return to the set speed.\n0: Off\nValues below 30 count as 30.\nIt cannot tell the limit of each lane; check the signs.\nGasoline Casper only.",
+      "cgroup": "速度控制",
+      "ctitle": "收费站通过速度(0)",
+      "cdescr": "在原厂导航预告的收费站前减速至此速度，通过后恢复设定速度。\n0：关闭\n低于 30 时按 30 处理。\n无法识别各车道的限速，请查看标志。\n仅限汽油版 Casper。",
+      "min": 0,
+      "max": 100,
+      "default": 0,
+      "unit": 5,
+      "display_unit": "speedKph"
     },
     {
       "group": "화면",

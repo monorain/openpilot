@@ -504,3 +504,40 @@ def test_other_cars_hold_no_section(monkeypatch):
   car.drive(2070)
   car.send(SEGMENT, ROAD_LOST)
   assert car.step((NAVI_HU, NO_LIMIT)).speedLimit == 0
+
+
+TOLLGATE = bytes.fromhex("08000000cf070014")  # recorded: a toll gate 1999 m ahead
+
+
+def test_recorded_tollgate_counts_down_and_is_held_until_it_is_passed(monkeypatch):
+  car = Car(monkeypatch)
+  assert car.step().tollgateDistance == 0
+  ret = car.send(PREVIEW, TOLLGATE)
+  assert ret.tollgateDistance == 1939  # it may come 60 m before the announced position
+  assert ret.speedLimit == ret.speedLimitDistance == ret.vehicleNaviMobileZoneSpeed == ret.speedBumpDistance == 0
+  assert car.drive(1900).tollgateDistance == 39
+  assert car.drive(98.5).tollgateDistance == 1
+  assert car.drive(0.5).tollgateDistance == 0
+
+
+def test_repeated_and_second_tollgate(monkeypatch):
+  car = Car(monkeypatch)
+  car.send(PREVIEW, bump(500, value=8))
+  assert car.send(PREVIEW, bump(490, value=8, counter=1)).tollgateDistance == 430  # the same one, moved
+  assert car.send(PREVIEW, bump(900, value=8)).tollgateDistance == 430
+  assert car.drive(490).tollgateDistance == 350
+
+
+def test_turning_off_forgets_the_tollgate_ahead(monkeypatch):
+  car = Car(monkeypatch)
+  assert car.send(PREVIEW, TOLLGATE).tollgateDistance > 0
+  assert car.send(SEGMENT, RESTART).tollgateDistance == 0
+
+
+@pytest.mark.parametrize("fields", [{"path_index": 1}, {"profile_type": 1}, {"value": 7}, {"value": 12}, {"value": 0x108}])
+def test_other_messages_are_not_tollgates(monkeypatch, fields):
+  assert Car(monkeypatch).send(PREVIEW, bump(500, **({"value": 8} | fields))).tollgateDistance == 0
+
+
+def test_other_cars_get_no_tollgate(monkeypatch):
+  assert Car(monkeypatch, car=CAR.HYUNDAI_SONATA).send(PREVIEW, TOLLGATE).tollgateDistance == 0

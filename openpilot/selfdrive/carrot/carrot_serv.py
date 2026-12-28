@@ -128,6 +128,8 @@ MAP_RAMP_HOLD_M = 150.0  # keep the last fresh curves through short map gaps (no
 # Separate existing lead for a confirmed exit taper; not a camera/bump margin.
 RAMP_TAPER_LEAD_SEC = 2.0
 BUMP_GAS_FLOOR_RESUME_MAX_KPH = 60.0
+TOLLGATE_MIN_KPH = 30.0
+TOLLGATE_END_S = 2.0  # the speed is reached this long before the gate
 # Hold an imminent stock speed bump briefly by wheel distance when CAN 0x093 drops out mid-approach
 # (e.g. 3c8 s23: 58.1 m -> 0 m -> 39.0 m for 1.04 s). Cleared immediately on gas/brake/turn/cancel.
 VEHICLE_BUMP_DROPOUT_HOLD_MAX_DIST = 80.0
@@ -361,6 +363,8 @@ class CarrotServ:
     self.autoNaviSpeedBumpSpeed = float(self.params.get_int("AutoNaviSpeedBumpSpeed"))
     self.autoNaviSpeedBumpTime = float(self.params.get_int("AutoNaviSpeedBumpTime"))
     self.autoNaviSpeedBumpEndDistance = float(min(5000, max(0, self.params.get_int("AutoNaviSpeedBumpEndDistance")))) * 0.01
+    tollgate_speed = self._get_int_param("TollgateSpeed", 0)
+    self.tollgateSpeed = max(TOLLGATE_MIN_KPH, float(tollgate_speed)) if tollgate_speed > 0 else 0.0
     self.autoNaviSpeedCtrlEnd = float(self.params.get_int("AutoNaviSpeedCtrlEnd"))
     self.autoNaviRearCameraHoldDistance = float(min(300, max(0, self.params.get_int("AutoNaviRearCameraHoldDistance"))))
     self.autoNaviSpeedCtrlMode = self.params.get_int("AutoNaviSpeedCtrlMode")
@@ -596,6 +600,12 @@ class CarrotServ:
       return camera_offset_target_kph(limit_kph, self.mobileZoneSpeedLimitOffset)
     return self._camera_target_speed(limit_kph)  # -1: like every other camera
 
+  def _vehicle_tollgate_speed(self, CS):
+    distance = getattr(CS, "tollgateDistance", 0.0)
+    if self.tollgateSpeed <= 0 or distance <= 0 or self.external_navigation_active:
+      return 250
+    return self.calculate_current_speed(distance, self.tollgateSpeed, TOLLGATE_END_S, self.autoNaviSpeedDecelRate)
+
   def _speed_bump_control_active(self, distance):
     return distance > self.autoNaviSpeedBumpEndDistance
 
@@ -823,12 +833,12 @@ class CarrotServ:
     speed_event_gas_rising = CS.gasPressed and not self.speed_event_gas_pressed
     self.speed_event_gas_pressed = CS.gasPressed
 
-    if source in ("hda", "hda_section", "hda_bump", "school"):
-      # Vehicle speed bumps always allow an intentional accelerator override.
+    if source in ("hda", "hda_section", "hda_bump", "hda_toll", "school"):
+      # Vehicle speed bumps and toll gates always allow an intentional accelerator override.
       # Camera, section, and school sources follow mode 2 only after their
       # target has fallen below the current speed and actual deceleration is
       # requested.
-      gas_floor_active = source == "hda_bump" or self.vehicleSpeedCameraControlMode == 2
+      gas_floor_active = source in ("hda_bump", "hda_toll") or self.vehicleSpeedCameraControlMode == 2
       if not gas_floor_active:
         self.gas_override_speed = 0
       else:
@@ -2203,6 +2213,7 @@ class CarrotServ:
       (vehicle_section_zone_speed, "hda_section"),
       (vehicle_camera_speed, "hda"),
       (vehicle_bump_speed, "hda_bump"),
+      (self._vehicle_tollgate_speed(CS), "hda_toll"),
       (vehicle_curve_speed, "hda_ramp" if vehicle_curve_is_ramp else "hda_curve"),
       (vehicle_school_zone_speed, "school"),
       (limit_speed, "road"),

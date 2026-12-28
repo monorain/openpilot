@@ -338,6 +338,15 @@ Gains speed before the motorway, from `0` to `500` m; `0` (off) by default. Need
 - It does not check for cars in the next lane. Find the gap yourself and brake when needed.
 - If you do not take the motorway the navigation expects, the car can briefly speed up. A new route from the navigation ends it at once.
 
+### `TollgateSpeed`
+
+Target speed in km/h for a toll gate announced by the stock navigation of the gasoline Casper, from `0` to `100`; `0` (off) by default, and values below `30` count as `30`. It slows at `AutoNaviSpeedDecelRate`.
+
+- The announcement usually comes about 2 km ahead. The four recorded gates stood 15-50 m before the announced position, so the speed is reached 60 m before that position and held until it is passed. The set speed does not change.
+- It cannot tell the limit of each electronic toll lane. Choose the value for the lane you use and always check the signs.
+- When the navigation finds the road late, for example right after a tunnel, the announcement can come only tens of metres ahead. The car then does not finish slowing before the gate.
+- Pressing the accelerator again while it slows ends the slowdown for that gate. It is not used while an external navigation app is connected.
+
 <a id="speed-bump"></a>
 ## 3. Speed bumps
 

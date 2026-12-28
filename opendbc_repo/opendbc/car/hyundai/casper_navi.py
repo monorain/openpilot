@@ -19,6 +19,9 @@ large a radius: the driven one was 0.73 of it in all 52 curves below 300 m (medi
 of the 18 passed at 10 km/h or more the car shook clearly, 6-23 m before the announced position (median 12); random places 19%.
 With two more drives 26 of 29 clear shakes peaked 20 m before to 5 m after it, so the target speed is held over that whole stretch.
 
+Value 8 in 0x40C is a toll gate, announced up to 2 km ahead. In the four passed on the recorded drives the car was under the roof 15-50 m
+before the announced position.
+
 When the navigation cannot place the car on a road it sends an entry at offset 0 with road type 0 and ends a running camera warning
 0.1 s later. Recorded once in a section enforcement, in a tunnel 1.5 km after its first camera: the road came back 3.1 km later, at the
 exit. The other way through that tunnel the warning lasted for all 4.5 km between the two cameras.
@@ -35,6 +38,7 @@ NAVI_CURVE_MSG = "NAVI_CURVE_40B"
 PROFILE_TYPE_CURVATURE = 1
 PROFILE_TYPE_ALERT = 16
 ALERT_BUMP = 6
+ALERT_TOLLGATE = 8
 REPEAT_FRAMES = 30       # the three copies arrive within 0.1 s; the next message comes about 0.5 s later
 MERGE_M = 30.0           # position difference between two reports of the same camera
 HOLD_BEHIND_M = 30.0     # keep a camera until the car is safely past it
@@ -54,6 +58,7 @@ BUMP_EARLY_M = 20.0              # the bump comes up to this much before its ann
 BUMP_PAST_M = 7.0                # both axles are past it here, also when it comes late. AutoNaviSpeedBumpEndDistance (2 m) ends the hold earlier
 BUMP_ZONE_M = BUMP_EARLY_M + BUMP_PAST_M
 BUMP_MERGE_M = 10.0              # recorded: the closest two bumps were 27 m apart
+TOLLGATE_EARLY_M = 60.0          # the gate comes up to this much before its announced position
 BUMP_LOOKAHEAD_M = 300.0         # enough to slow from 85 to 28 km/h at 1 m/s^2
 WARNING_LEAD_M_PER_KPH = 9.0  # a warning starts 7-8 m per km/h of the limit before its camera
 ROAD_TYPE_NONE = 0
@@ -65,6 +70,7 @@ class CasperNaviPreview:
   def __init__(self):
     self.cameras = []
     self.bumps = []          # announced positions
+    self.tollgates = []      # announced positions
     self.frame = 0
     self.last_seen = {}
     self.warning_speed = 0
@@ -102,6 +108,7 @@ class CasperNaviPreview:
       if offset == 0:
         self.cameras = []
         self.bumps = []
+        self.tollgates = []
         self.previous_curves = self.curves or self.previous_curves
         self.curves = {}
         self.roads = []
@@ -113,6 +120,7 @@ class CasperNaviPreview:
 
     self.cameras = [c for c in self.cameras if c["target"] > total_distance - HOLD_BEHIND_M]
     self.bumps = [position for position in self.bumps if position + BUMP_PAST_M > total_distance]
+    self.tollgates = [position for position in self.tollgates if position > total_distance]
     preview = cp.vl_all[NAVI_PREVIEW_MSG]
     for key in zip(preview["PROLONG_VALUE"], preview["PROLONG_OFFSET"], preview["PROLONG_CYCLIC_COUNTER"],
                    preview["PROLONG_PATH_INDEX"], preview["PROLONG_PROFILE_TYPE"], strict=True):
@@ -167,6 +175,10 @@ class CasperNaviPreview:
     if (value, profile_type, path_index) == (ALERT_BUMP, PROFILE_TYPE_ALERT, 0):
       position = total_distance + offset
       self.bumps = [p for p in self.bumps if abs(p - position) >= BUMP_MERGE_M] + [position]
+      return
+    if (value, profile_type, path_index) == (ALERT_TOLLGATE, PROFILE_TYPE_ALERT, 0):
+      position = total_distance + offset
+      self.tollgates = [p for p in self.tollgates if abs(p - position) >= MERGE_M] + [position]
       return
     decoded = decode_camera_profile(value, offset) if profile_type == PROFILE_TYPE_ALERT and path_index == 0 else None
     if decoded is None:
@@ -248,6 +260,10 @@ class CasperNaviPreview:
     A bump listed on a motorway belongs to another road."""
     ahead = [p + BUMP_PAST_M - total_distance for p in self.bumps if self._road_type(p) != ROAD_TYPE_MOTORWAY]
     return min((distance for distance in ahead if 0 < distance <= BUMP_LOOKAHEAD_M), default=0.0)
+
+  def tollgate_distance(self, total_distance):
+    """Distance to where the next toll gate may first come, at least 1 until it is surely passed; 0 without one."""
+    return max(1.0, min(self.tollgates) - TOLLGATE_EARLY_M - total_distance) if self.tollgates else 0.0
 
   def _road_type(self, position):
     return next((road_type for start, road_type, _ in reversed(self.roads) if start <= position), None)

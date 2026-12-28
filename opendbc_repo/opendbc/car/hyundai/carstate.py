@@ -1105,6 +1105,7 @@ class CarState(CarStateBase):
       ret.speedBumpDistance = self.casper_navi.bump_distance(self.totalDistance)
       ret.speedBumpAnyMode = True
       ret.speedBumpZone = BUMP_ZONE_M
+      ret.tollgateDistance = self.casper_navi.tollgate_distance(self.totalDistance)
       self.casper_navi.update_curves(cp, self.totalDistance, self._decode_hyundai_navi_curvature)
       ret.vehicleNaviMergeDistance = self.casper_navi.merge_distance(self.totalDistance)
       if self.casper_curve_enabled:

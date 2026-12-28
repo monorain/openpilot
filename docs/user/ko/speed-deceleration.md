@@ -269,7 +269,7 @@ Kia PV5는 순정 내비의 같은 단속 상태·제한속도가 계속 수신�
 <a id="road-speed-limit"></a>
 ## 2. 도로 제한속도
 
-관련 설정은 `AutoRoadSpeedLimitOffset`, `AutoRoadSpeedAdjust`, `AutoSpeedUptoRoadSpeedLimit`, `RoadSignSpeedLimit`, `RampMergeSpeedLimit`, `RampMergeSpeedPercent`, `RampMergeStartDistance`입니다. 카메라 이벤트 감속과 달리 도로의 현재 제한속도를 크루즈 설정속도 또는 최종 속도 후보에 반영합니다.
+관련 설정은 `AutoRoadSpeedLimitOffset`, `AutoRoadSpeedAdjust`, `AutoSpeedUptoRoadSpeedLimit`, `RoadSignSpeedLimit`, `RampMergeSpeedLimit`, `RampMergeSpeedPercent`, `RampMergeStartDistance`, `TollgateSpeed`입니다. 카메라 이벤트 감속과 달리 도로의 현재 제한속도를 크루즈 설정속도 또는 최종 속도 후보에 반영합니다.
 
 ### `AutoRoadSpeedLimitOffset`
 
@@ -366,6 +366,15 @@ Kia PV5는 순정 내비의 같은 단속 상태·제한속도가 계속 수신�
 - 순정 내비가 본선 전에 반지름 200m보다 급한 커브를 알려 주면 그 커브를 지난 뒤에 올리고, 커브 정보가 없으면 올리지 않습니다.
 - 옆 차로의 차는 확인하지 않습니다. 합류할 틈은 직접 확인하고, 필요하면 브레이크를 밟으세요.
 - 내비가 예상한 본선으로 가지 않으면 잠시 빨라질 수 있습니다. 내비가 새 경로를 시작하면 바로 되돌립니다.
+
+### `TollgateSpeed`
+
+가솔린 캐스퍼의 순정 내비가 예고한 톨게이트를 지날 목표속도(km/h)입니다. 범위는 `0`~`100`, 기본값은 `0`(사용 안 함)이며 `30` 미만은 `30`으로 적용합니다. 감속 강도는 `AutoNaviSpeedDecelRate`를 함께 사용합니다.
+
+- 예고는 보통 약 2km 앞에서 옵니다. 기록된 네 곳의 요금소는 예고 위치보다 15~50m 앞에 있어서, 예고 위치 60m 전까지 감속을 마치고 예고 위치를 지날 때까지 유지합니다. 설정속도는 바뀌지 않습니다.
+- 하이패스 차로마다 다른 제한속도는 알 수 없습니다. 자주 지나는 차로의 표지판에 맞추고, 항상 직접 확인하세요.
+- 터널을 나온 직후처럼 내비가 도로를 늦게 찾으면 예고가 수십 m 앞에서야 올 수 있습니다. 이때는 요금소 전에 감속을 마치지 못합니다.
+- 감속 중에 가속페달을 새로 밟으면 그 톨게이트의 감속을 멈춥니다. 외부 내비가 연결되어 있으면 사용하지 않습니다.
 
 ### 세 설정을 함께 보는 예
 
