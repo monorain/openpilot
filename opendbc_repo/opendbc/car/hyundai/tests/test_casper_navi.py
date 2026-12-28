@@ -155,77 +155,6 @@ def test_missing_previews_do_not_make_can_invalid(monkeypatch):
   assert states[SEGMENT].ignore_alive and states[PREVIEW].ignore_alive
 
 
-def test_recorded_ramp_counts_as_leaving_the_road_until_the_motorway(monkeypatch):
-  car = Car(monkeypatch)
-  car.send(SEGMENT, bytes.fromhex("ce07000531000000"))  # same road, next entry 1998 m ahead
-  assert not car.cs.casper_navi.left_road(car.cs.totalDistance)
-  for entry in ("0000803a15000100", "0000003a15200000", "0101003a25400000", "4f03008a32600000", "5405008a22000000"):
-    car.send(SEGMENT, bytes.fromhex(entry))
-  assert [(round(p), t, v) for p, t, v in car.cs.casper_navi.roads] == [(0, 5, 30), (257, 5, 30), (847, 2, 80), (1364, 2, 80)]
-  for meters, left in ((299, True), (500, True), (45, True), (5, False), (500, False)):
-    car.drive(meters)
-    assert car.cs.casper_navi.left_road(car.cs.totalDistance) is left
-
-
-def test_turn_into_another_road_counts_for_300_m(monkeypatch):
-  car = Car(monkeypatch)
-  assert not car.cs.casper_navi.left_road(car.cs.totalDistance)
-  car.send(SEGMENT, RESTART)
-  car.drive(299)
-  assert car.cs.casper_navi.left_road(car.cs.totalDistance)
-  car.drive(3)
-  assert not car.cs.casper_navi.left_road(car.cs.totalDistance)
-
-
-def test_leaving_the_road_drops_the_ramp_that_was_ahead(monkeypatch):
-  car = Car(monkeypatch)
-  for entry in ("9001003a25400000", "bc02003a25600000"):  # ramps 400 and 700 m ahead
-    car.send(SEGMENT, bytes.fromhex(entry))
-  car.drive(100)
-  car.send(SEGMENT, RESTART)  # turned into an ordinary road before them
-  car.drive(400)
-  assert not car.cs.casper_navi.left_road(car.cs.totalDistance)
-
-
-def test_recorded_ramp_reports_the_motorway_limit_until_just_past_its_start(monkeypatch):
-  car = Car(monkeypatch)
-  merge_speed = lambda: car.cs.casper_navi.merge_speed(car.cs.totalDistance)  # noqa: E731
-  assert merge_speed() == 0
-  for entry in ("0000803a15000100", "0000003a15200000", "0101003a25400000"):
-    car.send(SEGMENT, bytes.fromhex(entry))
-  assert merge_speed() == 0  # the motorway is not known yet
-  car.send(SEGMENT, bytes.fromhex("4f03008a32600000"))
-  for meters, speed in ((1, 80), (800, 80), (140, 80), (10, -1)):  # begins after 847 m
-    car.drive(meters)
-    assert merge_speed() == speed
-  car.send(SEGMENT, RESTART)
-  assert merge_speed() == 0
-
-
-@pytest.mark.parametrize("entries", [
-  ("0000003a15200000", "4f03008a31600000"),                      # leads to an ordinary road
-  ("0000003a15200000", "0101003121400000", "4f03008a32600000"),  # an ordinary road in between
-  ("0000008a15200000", "4f03008a32600000"),                      # the motorway limit is not higher
-  ("0000000a15200000", "4f03008a32600000"),                      # unknown ramp limit
-  ("0000003a15200000", "0a04008a32600000"),                      # still 1034 m away
-  ("0000003111200000", "4f03008a32600000"),                      # not on a ramp
-])
-def test_no_motorway_limit_for_other_roads(monkeypatch, entries):
-  car = Car(monkeypatch)
-  for entry in entries:
-    car.send(SEGMENT, bytes.fromhex(entry))
-  assert car.cs.casper_navi.merge_speed(car.cs.totalDistance) == 0
-
-
-def test_new_route_drops_the_motorway_ahead(monkeypatch):
-  car = Car(monkeypatch)
-  for entry in ("0000003a15200000", "4f03008a32600000"):
-    car.send(SEGMENT, bytes.fromhex(entry))
-  assert car.cs.casper_navi.merge_speed(car.cs.totalDistance) == 80
-  car.send(SEGMENT, bytes.fromhex("0000003a15600000"))
-  assert car.cs.casper_navi.merge_speed(car.cs.totalDistance) == 0
-
-
 CURVES = 0x40B
 
 
@@ -313,43 +242,6 @@ def test_missing_curves_do_not_make_can_invalid(monkeypatch):
   assert Car(monkeypatch).parsers[Bus.pt].message_states[CURVES].ignore_alive
 
 
-def ramp_car(monkeypatch):
-  car = Car(monkeypatch)
-  for entry in ("0000003a15200000", "4f03008a32600000"):  # 30 km/h ramp, 80 km/h motorway in 847 m
-    car.send(SEGMENT, bytes.fromhex(entry))
-  return car
-
-
-def test_merge_distance_counts_down_to_the_motorway(monkeypatch):
-  car = ramp_car(monkeypatch)
-  assert car.step().vehicleNaviMergeDistance == 0  # no curves known
-  car.send(CURVES, bend(500, 640))
-  car.send(CURVES, bend(1500, None, 1))
-  assert car.step().vehicleNaviMergeDistance == pytest.approx(847, abs=1)
-  assert car.drive(600).vehicleNaviMergeDistance == pytest.approx(247, abs=1)
-
-
-@pytest.mark.parametrize("radius, clear", [(210, False), (-210, False), (240, True), (None, True)])  # 0.9 x: 189 and 216 m
-def test_merge_distance_waits_for_a_tight_curve(monkeypatch, radius, clear):
-  car = ramp_car(monkeypatch)
-  car.send(CURVES, bend(700, radius))
-  car.send(CURVES, bend(1200, 60, 1))  # on the motorway: does not matter
-  assert (car.drive(690).vehicleNaviMergeDistance > 0) == clear
-  assert car.drive(25).vehicleNaviMergeDistance == pytest.approx(132, abs=1)  # passed
-
-
-def test_merge_distance_ends_with_the_ramp(monkeypatch):
-  car = ramp_car(monkeypatch)
-  car.send(CURVES, bend(1500, None))
-  assert car.drive(860).vehicleNaviMergeDistance == 1  # the limit may switch a little late
-  ret = car.drive(100)
-  assert (ret.vehicleNaviMergeSpeed, ret.vehicleNaviMergeDistance) == (-1, 0)
-  car = ramp_car(monkeypatch)
-  car.send(CURVES, bend(500, 640))
-  car.send(SEGMENT, RESTART)
-  assert car.step().vehicleNaviMergeDistance == 0
-
-
 def bump(offset, counter=0, path_index=0, profile_type=16, value=6):
   return (value | offset << 32 | path_index << 48 | profile_type << 54 | counter << 59).to_bytes(8, "little")
 
@@ -430,7 +322,7 @@ def section_car(monkeypatch, warned=2070, **settings):
 
 
 def limit(ret):
-  return ret.speedLimit, ret.speedLimitDistance, ret.speedLimitFromSign
+  return ret.speedLimit, ret.speedLimitDistance, ret.speedLimitCapOnly
 
 
 def buttons(car, value, cruise):
@@ -444,7 +336,7 @@ def test_section_limit_is_held_while_the_navigation_lost_the_road(monkeypatch):
   assert limit(car.step()) == (80, 1, False)
   for ret in (car.send(SEGMENT, ROAD_LOST), car.step((NAVI_HU, ROAD_80)), car.drive(5), car.send(NAVI_HU, NO_LIMIT), car.drive(3140)):
     assert ret.speedLimit == 80 and ret.speedLimitDistance == 1  # without a gap
-  assert ret.speedLimitFromSign  # a cap: the road limit and the set speed stay
+  assert ret.speedLimitCapOnly  # a cap: the road limit and the set speed stay
   assert limit(car.send(SEGMENT, RAMP_40)) == (0, 0, False)
   assert limit(car.send(NAVI_HU, bytes.fromhex("2853d02c00000000"))) == (40, 0, False)
 
@@ -469,6 +361,16 @@ def test_road_lost_long_before_the_warning_ends_is_not_held(monkeypatch):
   assert limit(car.step((NAVI_HU, NO_LIMIT))) == (0, 0, False)
 
 
+@pytest.mark.parametrize("road_limit, during", [(60, (60, 0, False)), (80, (80, 1, True)), (100, (80, 1, True))])
+def test_only_a_lower_road_limit_replaces_a_held_section_limit(monkeypatch, road_limit, during):
+  car = section_car(monkeypatch)
+  car.send(SEGMENT, ROAD_LOST)
+  car.step((NAVI_HU, NO_LIMIT))
+  assert limit(car.step((NAVI_HU, bytes([road_limit]) + ROAD_80[1:]))) == during
+  ret = car.step((NAVI_HU, NO_LIMIT))
+  assert (ret.speedLimit, ret.speedLimitCapOnly) == (80, True)
+
+
 def test_held_section_gives_up_after_10_km(monkeypatch):
   car = section_car(monkeypatch)
   car.send(SEGMENT, ROAD_LOST)
@@ -483,7 +385,7 @@ def test_new_warning_replaces_the_held_section(monkeypatch):
   car.send(SEGMENT, ROAD_LOST)
   car.step((NAVI_HU, NO_LIMIT))
   ret = car.step((NAVI_HU, navi_hu(60, camera=True)))
-  assert (ret.speedLimit, ret.speedLimitFromSign) == (60, False)
+  assert (ret.speedLimit, ret.speedLimitCapOnly) == (60, False)
   assert limit(car.step((NAVI_HU, NO_LIMIT))) == (0, 0, False)
 
 

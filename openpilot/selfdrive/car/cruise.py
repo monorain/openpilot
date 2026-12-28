@@ -163,24 +163,24 @@ from openpilot.common.params import Params
 
 # A lower road limit walks the set speed down at this rate instead of jumping (half the usual camera rate, ~1 km/h per 0.5 s).
 ROAD_LIMIT_RAMP_DECEL = 0.6  # m/s^2
+ROAD_LIMIT_LOWER_ONLY = -.02  # AutoRoadSpeedAdjust -2: limit + offset is only a ceiling for the driver's set speed
+ROAD_LIMIT_STABLE_FRAMES = 20  # wait 0.2 s: after a road without a limit the old value can come back for a moment first
 
 class VCruiseCarrot:
   # Class defaults keep VCruiseCarrot.__new__ test helpers working; update_v_cruise sets them per instance.
   _road_limit_live = False
   _speed_up_limit = 0
   _live_limit_only = False
-  _sign_limit = 0
-  _limit_source_kph = 0
-  _limit_from_sign = False
-  _limit_from_merge = False
-  _limit_before_sign = None
-  _sign_set_kph = -1.
   _cruise_speed_unit_long = 10
   _road_ramp_target = None  # set speed a road limit ramp is heading to, None = no ramp
   _road_ramp_kph = 0.
   _road_ramp_out = 0.
   _road_restore = None  # (driver's set speed, limit) before road limits lowered it
   _road_restore_out = 0.
+  _road_cap_limit = 0  # lower only: limit the set speed was last checked against, 0 = none
+  _road_cap_seen = 0
+  _limit_is_camera = False  # the car's limit is the camera's it warns of, not the road's
+  _road_cap_wait = 0
   lead_entry = None
   _preview_accel = None
 
@@ -392,7 +392,7 @@ class VCruiseCarrot:
     self.assistant_speed_valid = bool(getattr(sm, 'valid', {}).get('carControl', False) and sm.alive['carControl'] and
                                      0 <= time.monotonic() - getattr(sm, 'recv_time', {}).get('carControl', 0) < .35)
     self._update_carrot_man(sm)
-    self._update_limit_source(CS)
+    self._limit_is_camera = self._camera_limit(CS)
     self._speed_up_limit = self._live_road_limit(CS)  # 0 = carrot_serv's limit may be stale: no model speed-up raise
     if sm.alive['longitudinalPlan']:
       lp = sm['longitudinalPlan']
@@ -920,32 +920,17 @@ class VCruiseCarrot:
           break
     return v_cruise_kph
 
-  def _update_limit_source(self, CS):
-    # carrot_serv keeps the last limit after the car stops reporting one, and its limit arrives a little after CS. So keep
-    # the source of the limit in use until that limit changes or the car reports the same value.
-    stock, sign = getattr(CS, 'speedLimit', 0), bool(getattr(CS, 'speedLimitFromSign', False))
-    if stock > 0 and sign:
-      self._sign_limit = stock
-    self._limit_from_merge = not self._road_limit_live and self._merged(CS)
-    if self._road_limit_live or self._limit_from_merge:
-      self._limit_from_sign = False
-    elif stock > 0 and stock == self.nRoadLimitSpeed:
-      self._limit_from_sign = sign
-    elif self.nRoadLimitSpeed != self._limit_source_kph:
-      self._limit_from_sign = 0 < self._sign_limit == self.nRoadLimitSpeed
-    self._limit_source_kph = self.nRoadLimitSpeed
-
-  def _merged(self, CS):  # carrot_serv already uses a limit up to the motorway's while the car still reports the ramp's
-    return 0 < getattr(CS, 'speedLimit', 0) < self.nRoadLimitSpeed <= getattr(CS, 'vehicleNaviMergeSpeed', 0)
+  def _camera_limit(self, CS):
+    return not self._road_limit_live and getattr(CS, 'speedLimitDistance', 0) > 0
 
   def _live_road_limit(self, CS):
     # carrot_serv keeps its last limit (boot 30, or an old road's) when the stock navigation sends 0. Trust it only while
     # a source is live: the car reports a limit this cycle (carrot_serv copies CS.speedLimit), or the navigation app / KISA.
     if self.nRoadLimitSpeed <= 0:
       return 0
-    if self._road_limit_live or self._merged(CS):
+    if self._road_limit_live:
       return self.nRoadLimitSpeed
-    if self._limit_from_sign or getattr(CS, 'speedLimitFromSign', False):  # a misread sign must not speed the car up
+    if getattr(CS, 'speedLimitCapOnly', False):  # a held section limit only slows: it must not raise the set speed
       return 0
     # The stock CAN limit can change before the next carrotMan publication.
     stock = getattr(CS, 'speedLimit', 0)
@@ -985,13 +970,39 @@ class VCruiseCarrot:
     set_kph, limit = self._road_restore
     if not self.enabled_last or abs(v_cruise_kph - self._road_restore_out) > 1e-3:
       self._road_restore = None
-    elif self.nRoadLimitSpeed > self.nRoadLimitSpeed_last and (self.nRoadLimitSpeed if self._limit_from_sign else self._speed_up_limit) >= limit:
+    elif self.nRoadLimitSpeed > self.nRoadLimitSpeed_last and self._speed_up_limit >= limit:
       self._road_restore = None
       v_cruise_kph = max(v_cruise_kph, set_kph)
     return v_cruise_kph
 
+  def _lower_to_road_limit(self, v_cruise_kph):
+    # When the reported limit changes, use the lower of the driver's own set speed and limit + offset. Off cruise nothing changes;
+    # a limit that changed meanwhile is applied when cruise comes back. A camera's limit has its own slowdown, which ends behind it.
+    limit = 0 if self._limit_is_camera else self._speed_up_limit
+    if limit != self._road_cap_seen:
+      self._road_cap_seen, self._road_cap_wait = limit, ROAD_LIMIT_STABLE_FRAMES
+    self._road_cap_wait -= self._road_cap_wait > 0
+    if not self.enabled_last:
+      if self._road_restore is not None:  # a slowdown was just finished: resume there, not at the speed when the brake was pressed
+        self._v_cruise_kph_at_brake = min(self._v_cruise_kph_at_brake, v_cruise_kph)
+      return v_cruise_kph
+    if limit <= 0 or self._road_cap_wait > 0:
+      return v_cruise_kph
+    before, self._road_cap_limit = self._road_cap_limit, limit
+    if limit == before or 0 < before < limit and self._road_restore is None:  # raised: the driver chose this speed under the lower limit
+      return v_cruise_kph
+    set_kph = v_cruise_kph if self._road_restore is None else self._road_restore[0]
+    target_kph = min(set_kph, limit * self.autoNaviSpeedSafetyFactor if self.autoRoadSpeedLimitOffset < 0 else limit + self.autoRoadSpeedLimitOffset)
+    self._road_restore = (set_kph, limit) if target_kph < set_kph else None
+    return self._start_road_ramp(v_cruise_kph, target_kph)
+
   def _auto_speed_up(self, v_cruise_kph):
-    v_cruise_kph = self._restore_road_speed(v_cruise_kph)
+    if self.autoRoadSpeedAdjust > ROAD_LIMIT_LOWER_ONLY + 1e-6:
+      v_cruise_kph = self._restore_road_speed(v_cruise_kph)
+    else:
+      self.nRoadLimitSpeed_last = self.nRoadLimitSpeed  # a rising limit does not stop a ramp here: _lower_to_road_limit sets a new target
+      if abs(v_cruise_kph - self._road_restore_out) > 1e-3:  # the driver's choice counts until the limit changes
+        self._road_restore, self._road_cap_limit = None, max(0, self._speed_up_limit)
     v_cruise_kph = self._road_restore_out = self._apply_road_limit(self._step_road_ramp(v_cruise_kph))
     return v_cruise_kph
 
@@ -1008,21 +1019,12 @@ class VCruiseCarrot:
       elif self._speed_up_limit and v_cruise_kph < apply_speed:  # raise only up to a live limit, never a stale one
         v_cruise_kph = apply_speed
 
+    if self.autoRoadSpeedAdjust <= ROAD_LIMIT_LOWER_ONLY + 1e-6:
+      return self._lower_to_road_limit(v_cruise_kph)
+
     road_limit_kph = self.nRoadLimitSpeed * self.autoSpeedUptoRoadSpeedLimit
     if road_limit_kph < 1.0:
       return v_cruise_kph
-
-    limit_changed = self.nRoadLimitSpeed != self.nRoadLimitSpeed_last
-    lower_only = self._limit_from_sign
-    if self._limit_from_sign:
-      if limit_changed and self._limit_before_sign is None:
-        self._limit_before_sign, self._sign_set_kph = self.nRoadLimitSpeed_last, -1.
-    elif self._limit_before_sign is not None:  # the navigation reports a limit again
-      if self.nRoadLimitSpeed == self._limit_before_sign:  # 60, a sign 50, 60 again: not a new limit, so no reason to raise
-        lower_only = True
-      elif not limit_changed:  # 40, a sign 60, 60: now it may raise, unless the driver chose a speed since the sign
-        limit_changed = abs(v_cruise_kph - self._sign_set_kph) < 1e-3
-      self._limit_before_sign = None
 
     limit_known = not self._live_limit_only or self._speed_up_limit > 0
     if self.autoRoadSpeedLimitOffset > 0:
@@ -1033,18 +1035,11 @@ class VCruiseCarrot:
 
     if limit_known and not self._pause_auto_speed_up and self.v_lead_kph + 5 > v_cruise_kph and v_cruise_kph < road_limit_kph and self.d_rel < 60:
       v_cruise_kph = min(v_cruise_kph + 5, road_limit_kph)
-    elif self.autoRoadSpeedAdjust < 0 and limit_changed:  # 도로제한속도가 바뀌면, 바뀐속도로 속도를 바꿈.
+    elif self.autoRoadSpeedAdjust < 0 and self.nRoadLimitSpeed != self.nRoadLimitSpeed_last:  # 도로제한속도가 바뀌면, 바뀐속도로 속도를 바꿈.
       if self.autoRoadSpeedLimitOffset < 0:
         target_kph = self.nRoadLimitSpeed * self.autoNaviSpeedSafetyFactor
       else:
         target_kph = self.nRoadLimitSpeed + self.autoRoadSpeedLimitOffset
-      if lower_only:  # only lowers; a later limit gives back at most the driver's own set speed
-        set_kph = v_cruise_kph if self._road_ramp_target is None else self._road_ramp_target
-        if target_kph < set_kph and self._road_restore is None and self.enabled_last:
-          self._road_restore = (set_kph, self.nRoadLimitSpeed_last)
-        self._sign_set_kph = target_kph = min(target_kph, set_kph)
-      if self._limit_from_merge:  # a step towards the motorway limit must not slow a driver who already set more
-        target_kph = max(target_kph, v_cruise_kph)
       v_cruise_kph = self._start_road_ramp(v_cruise_kph, target_kph)
     elif self.nRoadLimitSpeed < self.nRoadLimitSpeed_last and self.autoRoadSpeedAdjust > 0:
       # A second drop during a ramp builds on where that ramp was heading, not on the speed it happened to reach.

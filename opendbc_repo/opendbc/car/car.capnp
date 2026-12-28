@@ -332,10 +332,10 @@ struct CarState {
   parallaxAutoState @149 :UInt8; # 0 idle, 1 section, 2 off, 3 crossing, 4 curve, 5 stopped lead, 6 ready. Does not engage cruise.
   vehicleNaviMobileZoneSpeed @150 :Float32; # limit of the stock-navigation mobile enforcement zone being approached, kph (0 none)
   vehicleNaviMobileZoneDistance @151 :Float32; # distance to that zone, m; held at 1 just past it
-  speedLimitFromSign @152 :Bool; # speedLimit was read from a road sign by the stock camera: it may lower the set speed, never raise it. Also set while a section limit is held after the navigation lost the road
-  vehicleNaviMergeSpeed @153 :Float32; # on a stock-navigation ramp: limit of the motorway it leads to within 1 km, kph; -1 on a motorway, 0 otherwise
+  speedLimitCapOnly @152 :Bool; # speedLimit only slows the car, as for a camera: a section limit held after the navigation lost the road. It never changes the road limit or the set speed. Older logs: also a road sign limit
+  vehicleNaviMergeSpeedDEPRECATED @153 :Float32;
   vehicleNaviCurveAnyRoad @154 :Bool; # the vehicleNaviCurve values also hold off motorways: gasoline Casper, whose navigation lists every road's curves
-  vehicleNaviMergeDistance @155 :Float32; # m to the motorway of vehicleNaviMergeSpeed; 0 when unknown or a tight curve is still ahead on the ramp
+  vehicleNaviMergeDistanceDEPRECATED @155 :Float32;
   speedBumpAnyMode @156 :Bool; # speedBumpDistance is used without VehicleNaviCanControl: gasoline Casper, which has no CAN-FD route data
   speedBumpZone @157 :Float32; # m before the end of speedBumpDistance where the bump may already come: its position is not exact. 0 = exact
   tollgateDistance @158 :Float32; # m to the toll gate ahead from the stock navigation; held at 1 until it is passed, 0 without one

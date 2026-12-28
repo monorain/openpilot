@@ -10,7 +10,6 @@ from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.carlog import carlog
 from opendbc.car.hyundai.hyundaicanfd import CanBus
 from opendbc.car.hyundai.casper_navi import BUMP_ZONE_M, NAVI_CURVE_MSG, NAVI_PREVIEW_MSG, NAVI_SEGMENT_MSG, CasperNaviPreview
-from opendbc.car.hyundai.casper_sign import SIGN_MSG, CasperSignLimit, NaviRaiseCheck, TurnWatch
 from opendbc.car.hyundai.casper_scc import CasperSccMonitor
 from opendbc.car.hyundai.navi_speedcam import SpeedcamPolicy
 from opendbc.car.hyundai.navi_turn import NaviTurn
@@ -306,9 +305,7 @@ NUMERIC_TO_TZ = {
 class CarState(CarStateBase):
   speedcamLimitOffset = -1  # class defaults for test helpers built with __new__
   casper_navi = None
-  casper_sign = None
   casper_curve_enabled = False
-  casper_turn = None
 
   def __init__(self, CP):
     super().__init__(CP)
@@ -507,10 +504,6 @@ class CarState(CarStateBase):
     self.totalDistance = 0.0
     self.speedLimitDistance = 0
     self.casper_navi = CasperNaviPreview() if CP.carFingerprint == CAR.HYUNDAI_CASPER else None
-    self.casper_sign = CasperSignLimit() if CP.carFingerprint == CAR.HYUNDAI_CASPER else None
-    self.casper_turn = TurnWatch() if CP.carFingerprint == CAR.HYUNDAI_CASPER else None
-    self.casper_navi_raise = NaviRaiseCheck()
-    self.casper_sign_enabled = self.casper_sign is not None and self.op_params.get_bool("RoadSignSpeedLimit")
     distance_time_tenths = self.op_params.get_int("VehicleSpeedCameraDistanceTime")
     self.vehicleSpeedCameraDistanceTime = self._vehicle_speed_camera_distance_time(distance_time_tenths)
     self.vehicleNaviCanControl = self._vehicle_navi_can_control_mode(self.op_params.get_int("VehicleNaviCanControl"))
@@ -1072,42 +1065,19 @@ class CarState(CarStateBase):
       held_section = self.casper_navi.held_section_limit(ret.speedLimit if speed_limit_cam else 0, self.totalDistance, speed_up)
     else:
       held_section = 0
-    if self.casper_sign is not None:
-      self.casper_turn.update(self.totalDistance, ret.yawRate, ret.leftBlinker or ret.rightBlinker)
-      left_road = self.casper_navi.left_road(self.totalDistance) or self.casper_turn.turned()
-      lead_kph = 0.0
-      if self.scc11 is not None and self.scc11["ACC_ObjStatus"]:
-        lead_kph = (ret.vEgo + self.scc11["ACC_ObjRelSpd"]) * CV.MS_TO_KPH
-      sign_limit = self.casper_sign.update(cp_cam, self.totalDistance, left_road, lead_kph, int(ret.speedLimit))
-      if self.casper_sign_enabled:
-        left_at = max(self.casper_navi.left_road_at(self.totalDistance), self.casper_turn.turned_at())
-        kept_sign, sign_limit = self.casper_navi_raise.update(self.totalDistance, self.casper_sign.speed, self.casper_sign.since, sign_limit,
-                                                             int(ret.speedLimit), left_at, ret.vEgo * CV.MS_TO_KPH)
-      else:
-        self.casper_navi_raise, kept_sign = NaviRaiseCheck(), 0
-      if kept_sign > 0 and ret.speedLimit > 0:
-        # During a camera warning speedLimit is the camera's: carrot_serv then keeps the road limit it already has.
-        ret.speedLimitFromSign = True
-        if not speed_limit_cam:
-          ret.speedLimit = kept_sign
-      elif self.casper_sign_enabled and sign_limit > 0 and ret.speedLimit == 0 and not speed_limit_cam:
-        ret.speedLimit = sign_limit
-        ret.speedLimitFromSign = True
-    if held_section > 0 and not 0 < ret.speedLimit < held_section:  # a lower sign lowers the set speed instead
-      # Only a cap, like a camera warning: marked as a sign, it leaves the road limit and the set speed alone.
-      ret.speedLimit, ret.speedLimitFromSign, speed_limit_cam = held_section, True, True
+    if held_section > 0 and not 0 < ret.speedLimit < held_section:
+      # Only a cap, like a camera warning: it leaves the road limit and the set speed alone.
+      ret.speedLimit, ret.speedLimitCapOnly, speed_limit_cam = held_section, True, True
     self.update_speed_limit(ret, speed_limit_cam)
     if self.casper_navi is not None:
       # Mobile zones raise no Navi_HU warning. carrot_serv applies them when AutoNaviSpeedCtrlMode is 3.
       ret.vehicleNaviMobileZoneSpeed, ret.vehicleNaviMobileZoneDistance = self.casper_navi.mobile_zone(
         self.totalDistance, self.vehicleSpeedCameraDistanceTime)
-      ret.vehicleNaviMergeSpeed = self.casper_navi.merge_speed(self.totalDistance)
       ret.speedBumpDistance = self.casper_navi.bump_distance(self.totalDistance)
       ret.speedBumpAnyMode = True
       ret.speedBumpZone = BUMP_ZONE_M
       ret.tollgateDistance = self.casper_navi.tollgate_distance(self.totalDistance)
       self.casper_navi.update_curves(cp, self.totalDistance, self._decode_hyundai_navi_curvature)
-      ret.vehicleNaviMergeDistance = self.casper_navi.merge_distance(self.totalDistance)
       if self.casper_curve_enabled:
         curve = self.casper_navi.curve(self.totalDistance, self._casper_curve_target, self.vehicleNaviCurveDecelRate, self.vehicleNaviCurveControlEnd)
         if curve is not None:
@@ -1162,8 +1132,6 @@ class CarState(CarStateBase):
       self.vehicleNaviSchoolZoneControl = vehicle_navi_school_zone_control
       if not vehicle_navi_school_zone_control:
         self._clear_vehicle_navi_school_zone()
-    if self.casper_sign is not None:
-      self.casper_sign_enabled = self.op_params.get_bool("RoadSignSpeedLimit")
     self._read_vehicle_navi_curve_params()
     self._read_speedcam_params()
     return changed
@@ -3954,15 +3922,13 @@ class CarState(CarStateBase):
       return self.get_can_parsers_canfd(CP)
 
     optional = [("EMS21", math.nan)]
-    optional_cam = []
     if CP.carFingerprint == CAR.HYUNDAI_CASPER:
       optional += [(NAVI_SEGMENT_MSG, math.nan), (NAVI_PREVIEW_MSG, math.nan), (NAVI_CURVE_MSG, math.nan)]
-      optional_cam = [(SIGN_MSG, math.nan)]
     parsers = {
       # EMS21 carries SCR_UREA_LEVEL on diesel platforms. NaN frequency makes
       # it optional, so gasoline/EV platforms do not fail CAN validity.
       Bus.pt: register_vehicle_gps(CANParser(DBC[CP.carFingerprint][Bus.pt], optional, 0)),
-      Bus.cam: CANParser(DBC[CP.carFingerprint][Bus.pt], optional_cam, 2),
+      Bus.cam: CANParser(DBC[CP.carFingerprint][Bus.pt], [], 2),
     }
     pedal_interceptor_params = get_pedal_interceptor_params(CP)
     if pedal_interceptor_params is not None:

@@ -27,8 +27,6 @@ When the navigation cannot place the car on a road it sends an entry at offset 0
 exit. The other way through that tunnel the warning lasted for all 4.5 km between the two cameras.
 """
 
-import math
-
 from opendbc.car.hyundai.navi_speedcam import KIND_MOBILE_ZONE, decode_camera_profile
 
 NAVI_SEGMENT_MSG = "NAVI_SEGMENT_40A"
@@ -43,11 +41,6 @@ REPEAT_FRAMES = 30       # the three copies arrive within 0.1 s; the next messag
 MERGE_M = 30.0           # position difference between two reports of the same camera
 HOLD_BEHIND_M = 30.0     # keep a camera until the car is safely past it
 ROAD_TYPE_MOTORWAY = 2
-ROAD_TYPE_RAMP = 5
-MERGE_AHEAD_M = 1000.0
-MERGE_CURVE_RADIUS_M = 200.0     # recorded merges: above 600 m over the last 250 m of the ramp
-MERGE_HOLD_M = 100.0     # Navi_HU may change to the motorway limit a little later than this position
-LEFT_ROAD_M = 300.0      # recorded: a sign on the new road was confirmed 90-100 m after the road started again
 CURVE_RADIUS_SCALE = 0.9         # driven / reported radius in curves driven fast enough to slow for
 CURVE_POINT_M = 4.0              # a report this close to an earlier one replaces it
 CURVE_MIN_SPAN_M = 10.0
@@ -75,9 +68,7 @@ class CasperNaviPreview:
     self.last_seen = {}
     self.warning_speed = 0
     self.warning_matched = False
-    self.roads = []          # (position where it begins, road type, limit)
-    self.previous_road = None
-    self.restarted_at = None
+    self.roads = []          # (position where it begins, road type)
     self.curves = {}         # start position: (end position, curvature or None on a straight, usable)
     self.previous_curves = {}
     self.curve_choice = None
@@ -96,8 +87,7 @@ class CasperNaviPreview:
   def update(self, cp, total_distance):
     self.frame += 1
     segment = cp.vl_all[NAVI_SEGMENT_MSG]
-    for offset, counter, road_type, limit in zip(segment["SEGMENT_OFFSET"], segment["SEGMENT_CYCLIC_COUNTER"], segment["SEGMENT_FOW"],
-                                                 segment["SEGMENT_SPEED_LIMIT"], strict=True):
+    for offset, counter, road_type in zip(segment["SEGMENT_OFFSET"], segment["SEGMENT_CYCLIC_COUNTER"], segment["SEGMENT_FOW"], strict=True):
       # A late copy must not clear the previews that already followed the first one.
       if self._is_repeat(NAVI_SEGMENT_MSG, (offset, counter)):
         continue
@@ -112,11 +102,9 @@ class CasperNaviPreview:
         self.previous_curves = self.curves or self.previous_curves
         self.curves = {}
         self.roads = []
-        self.previous_road = None
-        self.restarted_at = total_distance
-      self.roads.append((total_distance + offset, int(road_type), int(limit)))
+      self.roads.append((total_distance + offset, int(road_type)))
     while len(self.roads) > 1 and self.roads[1][0] <= total_distance:
-      self.previous_road = self.roads.pop(0)
+      self.roads.pop(0)
 
     self.cameras = [c for c in self.cameras if c["target"] > total_distance - HOLD_BEHIND_M]
     self.bumps = [position for position in self.bumps if position + BUMP_PAST_M > total_distance]
@@ -212,42 +200,6 @@ class CasperNaviPreview:
       self.section_hold = None
     return 0 if self.section_hold is None else self.section_hold[0]
 
-  def left_road(self, total_distance):
-    """The car just turned off its road or is on a ramp. Unknown (nothing received yet) counts as staying on the road."""
-    restarted = self.restarted_at is not None and total_distance - self.restarted_at <= LEFT_ROAD_M
-    on_ramp = bool(self.roads) and self.roads[0][0] <= total_distance and self.roads[0][1] == ROAD_TYPE_RAMP
-    return restarted or on_ramp
-
-  def left_road_at(self, total_distance):
-    """Where the car last turned off its road; on a ramp, here. The road it is on now begins after that."""
-    if self.roads and self.roads[0][0] <= total_distance and self.roads[0][1] == ROAD_TYPE_RAMP:
-      return total_distance
-    return -math.inf if self.restarted_at is None else self.restarted_at
-
-  def merge_speed(self, total_distance):
-    """On a ramp: the higher limit of the motorway it leads to within MERGE_AHEAD_M. On a motorway -1, else 0."""
-    if not self.roads or self.roads[0][0] > total_distance:
-      return 0
-    ramp = self.roads[0]
-    if ramp[1] == ROAD_TYPE_MOTORWAY and self.previous_road is not None and total_distance - ramp[0] <= MERGE_HOLD_M:
-      ramp = self.previous_road
-    if ramp[1] == ROAD_TYPE_MOTORWAY:
-      return -1
-    if ramp[1] != ROAD_TYPE_RAMP or ramp[2] == 0:
-      return 0
-    position, road_type, limit = next((road for road in self.roads if road[1] != ROAD_TYPE_RAMP), (0, 0, 0))
-    return limit if road_type == ROAD_TYPE_MOTORWAY and position - total_distance <= MERGE_AHEAD_M and limit > ramp[2] else 0
-
-  def merge_distance(self, total_distance):
-    """Distance to the motorway of merge_speed(). 0 without one, while a tight curve is left on the ramp or no curves are known."""
-    if self.merge_speed(total_distance) <= 0 or not self.curves:
-      return 0.0
-    motorway = next(position for position, road_type, _ in self.roads if road_type == ROAD_TYPE_MOTORWAY)
-    if any(curvature is not None and abs(curvature) * MERGE_CURVE_RADIUS_M > 1 and end > total_distance and start < motorway
-           for start, (end, curvature, _) in self.curves.items()):
-      return 0.0
-    return max(1.0, motorway - total_distance)
-
   def mobile_zone(self, total_distance, lead_m_per_kph):
     """(limit, distance) of the mobile zone to slow down for now, or (0, 0). Lowest limit first, then the nearest."""
     active = [(c["speed"], max(1.0, c["target"] - total_distance)) for c in self.cameras
@@ -266,7 +218,7 @@ class CasperNaviPreview:
     return max(1.0, min(self.tollgates) - TOLLGATE_EARLY_M - total_distance) if self.tollgates else 0.0
 
   def _road_type(self, position):
-    return next((road_type for start, road_type, _ in reversed(self.roads) if start <= position), None)
+    return next((road_type for start, road_type in reversed(self.roads) if start <= position), None)
 
   def warning_target(self, warning_speed, total_distance, estimate_left):
     """Position of the camera behind the current stock warning, once per warning; None keeps the estimated distance."""

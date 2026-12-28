@@ -239,78 +239,6 @@ def test_stock_mobile_zone_slows_only_in_mode_three_and_yields_to_a_lower_camera
   assert update().desiredSpeed == 200
 
 
-@pytest.mark.parametrize("source", ["none", "app", "kisa", "mapbox"])
-def test_sign_limit_only_fills_in_for_navigation(navigation_update, source):
-  serv, CS, update = navigation_update
-  assert update().nRoadLimitSpeed == 30
-  serv.active_count = 80 if source == "app" else 0
-  serv.active_kisa_count = 80 if source == "kisa" else 0
-  serv.mapbox_nav_active = source == "mapbox"
-  CS.speedLimit, CS.speedLimitFromSign = 50, True
-  result = update()
-  assert result.nRoadLimitSpeed == (50 if source == "none" else 30)
-  assert result.desiredSpeed == 200  # a sign is not a camera
-  if source == "none":
-    CS.speedLimit, CS.speedLimitDistance = 80, 1  # a camera warning while the car keeps the sign: only the camera slows
-    result = update()
-    assert (result.nRoadLimitSpeed, result.desiredSpeed) == (50, 80)
-    CS.speedLimitFromSign, CS.speedLimitDistance = False, 0
-    assert update().nRoadLimitSpeed == 80
-
-
-@pytest.mark.parametrize("source, enabled", [("none", True), ("none", False), ("app", True), ("kisa", True), ("mapbox", True)])
-def test_motorway_limit_after_a_merge(navigation_update, source, enabled):
-  serv, CS, update = navigation_update
-  if enabled:
-    update.values.update(RampMergeSpeedLimit=1, RampMergeSpeedPercent=100)
-  serv.active_count = 200 if source == "app" else 0
-  serv.active_kisa_count = 200 if source == "kisa" else 0
-  serv.mapbox_nav_active = source == "mapbox"
-  CS.speedLimit, CS.vehicleNaviMergeSpeed = 30, 80
-  state = log.LaneChangeState
-  meta, lead = SimpleNamespace(laneChangeState=state.laneChangeFinishing), SimpleNamespace(status=True, vLead=59 / 3.6)
-  update.sm.update(modelV2=SimpleNamespace(meta=meta), radarState=SimpleNamespace(leadOne=lead))
-  for _ in range(30):
-    result = update()
-  assert result.nRoadLimitSpeed == 30
-  meta.laneChangeState = state.off
-  result = update()
-  assert result.nRoadLimitSpeed == (80 if enabled and source == "none" else 30)
-  assert result.desiredSpeed == 200
-  CS.vehicleNaviMergeSpeed = CS.speedLimit = 0  # left for a road without a limit
-  assert update().nRoadLimitSpeed == 30
-
-
-@pytest.mark.parametrize("percent, expected", [(100, 80), (50, 65), (0, 53), (500, 80)])  # out of range: 10-100
-def test_merge_percent_setting(navigation_update, percent, expected):
-  _, CS, update = navigation_update
-  update.values.update(RampMergeSpeedLimit=1, RampMergeSpeedPercent=percent)
-  CS.speedLimit, CS.vehicleNaviMergeSpeed, CS.vEgo = 30, 80, 50 / 3.6
-  state = log.LaneChangeState
-  meta, lead = SimpleNamespace(laneChangeState=state.laneChangeFinishing), SimpleNamespace(status=True, vLead=59 / 3.6)
-  update.sm.update(modelV2=SimpleNamespace(meta=meta), radarState=SimpleNamespace(leadOne=lead))
-  for _ in range(30):
-    update()
-  meta.laneChangeState = state.off
-  assert update().nRoadLimitSpeed == expected
-  CS.speedLimit = 80
-  assert update().nRoadLimitSpeed == 80
-
-
-@pytest.mark.parametrize("enabled, start, external, expected", [
-  (1, 250, False, 70), (1, 240, False, 40), (1, 0, False, 40), (0, 250, False, 40), (1, 250, True, 40), (1, -5, False, 40),
-])
-def test_merge_start_distance(navigation_update, enabled, start, external, expected):
-  serv, CS, update = navigation_update
-  update.values.update(RampMergeSpeedLimit=enabled, RampMergeSpeedPercent=50, RampMergeStartDistance=start)
-  serv.active_count = 80 if external else 0
-  serv.nRoadLimitSpeed = 40
-  CS.speedLimit, CS.vehicleNaviMergeSpeed, CS.vehicleNaviMergeDistance, CS.vEgo = 40, 80, 245., 59 / 3.6
-  meta = SimpleNamespace(laneChangeState=log.LaneChangeState.off)
-  update.sm.update(modelV2=SimpleNamespace(meta=meta), radarState=SimpleNamespace(leadOne=SimpleNamespace(status=False, vLead=0.)))
-  assert update().nRoadLimitSpeed == expected
-
-
 @pytest.mark.parametrize("shared, mobile, zone_kph, target", [
   (5, -1, 60, 65), (5, 10, 60, 70), (5, 0, 60, 60), (-1, 15, 60, 75), (-1, -1, 60, 60),  # factor 100%
   (5, 20, 30, 33), (5, 20, 40, 44), (5, 99, 60, 80),
@@ -439,3 +367,14 @@ def test_external_navigation_takes_over_from_the_tollgate(navigation_update):
   assert serv._vehicle_tollgate_speed(CS) == 50
   serv.external_navigation_active = True
   assert serv._vehicle_tollgate_speed(CS) == 250
+
+
+def test_held_section_limit_slows_but_keeps_the_road_limit(navigation_update):
+  _, CS, update = navigation_update
+  CS.speedLimit = 100
+  assert update().nRoadLimitSpeed == 100
+  CS.speedLimit, CS.speedLimitDistance, CS.speedLimitCapOnly = 80, 1, True
+  result = update()
+  assert (result.nRoadLimitSpeed, result.desiredSpeed, result.desiredSource) == (100, 80, "hda")
+  CS.speedLimit, CS.speedLimitDistance, CS.speedLimitCapOnly = 60, 0, False
+  assert (update().nRoadLimitSpeed, update().desiredSpeed) == (60, 200)

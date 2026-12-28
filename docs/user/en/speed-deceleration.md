@@ -281,6 +281,7 @@ All of these must be true: automatic increase is not paused; a lead is within ab
 
 | Value | Behavior when the road limit changes |
 |---:|---|
+| `-2` | Only lower: use your own set speed or limit + offset, whichever is lower |
 | `-1` | Synchronize to the new road target: immediately on an increase, gradually on a decrease |
 | `0` | Keep the existing set speed |
 | `1–99` | On a decrease only, move to a weighted value between current set speed and new limit |
@@ -292,51 +293,16 @@ While cruise is active, a lower target is not applied at once. The set speed fal
 
 The gasoline Casper also uses the road limit its stock navigation reports between cameras. A set speed lowered by the 1–100 branch returns to the driver's own speed once the limit is back at its earlier value or higher. While no limit is received, a remembered limit does not raise the set speed.
 
+`-2` never goes above the set speed you chose yourself.
+
+- A set speed lowered by a limit returns at most to your own speed when the limit rises.
+- A set speed you change by button or accelerator stays until the limit changes again. One you set higher is not lowered when the limit rises.
+- The limit in a stock navigation camera warning does not change the set speed. Only the camera slowdown applies, and the car returns to the set speed behind the camera. Check the limit yourself when the navigation does not know it.
+- A limit that changed while cruise was off is applied when you switch it back on.
+- `AutoSpeedUptoRoadSpeedLimit` does not raise the set speed behind a lead, and `-2` also works while it is `0`.
+- The offset is calculated as for `-1` below. In the web settings, change the step to 1 to select `-2`.
+
 For `-1`, a non-negative offset selects limit + offset; a negative offset selects limit × camera safety factor. This synchronization is especially sensitive to incorrect road-limit input.
-
-### `RoadSignSpeedLimit`
-
-Gasoline Casper only; on by default. On roads where the stock navigation sends no limit, the speed limit sign read by the stock front camera is used as the road limit. `AutoRoadSpeedAdjust` decides how it changes the set speed, so nothing changes while that setting or `AutoSpeedUptoRoadSpeedLimit` is `0`.
-
-- A limit from the stock or an external navigation wins, with one exception. When the stock navigation starts to report at least 20 km/h more than the sign in use, it may be the limit of a main road running alongside, so the sign is kept. This needs a sign first read after the last turn, and not on a ramp. Neither the set speed nor the `RES` speed rises. The navigation is used again after any of these:
-  - 50 m driven after leaving the road or entering a ramp
-  - a navigation limit less than 20 km/h above the sign, or none for 50 m
-  - 5 seconds at no less than 10 km/h below the navigation limit. If the limit really rose, speed up with `+` or the accelerator.
-- A sign counts only after the same value has lasted 100 m. Only multiples of 10 from 30 to 120 km/h are accepted, and a sign read together with an extra plate is ignored.
-- A sign at least 20 km/h lower may belong to a side road or the road below. While the car stays on its road, it is ignored until it ends if it replaced another sign within 100 m, or if the car ahead is at least 20 km/h faster than it.
-- The car counts as having left its road when the stock navigation started its road again within the last 300 m, on a ramp, or after a turn of 25° or more with the blinker on. The sign is used then.
-- A sign never raises the set speed by itself. A higher sign gives back at most the set speed from before signs lowered it, and not after you change the set speed by button or accelerator.
-- A sign never starts speed-camera slowing. A stock navigation camera warning still slows the car while a sign is kept.
-
-The camera can read a sign on a side road or miss one, and the check above can be wrong. Follow the actual road limit, not the displayed value.
-
-### `RampMergeSpeedLimit`
-
-Gasoline Casper only; off by default. The stock navigation map can keep the ramp for a while after the car has merged. With this on, the motorway limit is used as the road limit before the navigation switches when all of these hold:
-
-- The stock navigation has the car on a ramp, with a motorway with a higher limit within 1 km.
-- openpilot finished a lane change.
-- Within 5 s after it, the car ahead is at least 20 km/h faster than the ramp limit for at least 1 s.
-
-A new route or another limit from the navigation ends it at once, and it does nothing while an external navigation is active. Without a car ahead, or when the ramp continues as its own lane, the limit changes with the navigation as before.
-
-`AutoRoadSpeedAdjust` and `AutoSpeedUptoRoadSpeedLimit` can then raise the set speed. A lane change within the ramp behind a fast car can be mistaken for a merge.
-
-### `RampMergeSpeedPercent`
-
-How far to go when `RampMergeSpeedLimit` notices a merge, from `10` to `100`; `100` by default.
-
-    limit used = speed at the merge + (motorway limit - speed at the merge) × percent
-
-Merging at 50 km/h onto an 80 km/h motorway gives 80 with `100` and 65 with `50`. It is calculated once, from the speed at the merge, and used only when it is above the ramp limit. `AutoRoadSpeedLimitOffset` is added to it as to any road limit. A set speed that is already higher is not lowered. Once the navigation switches, the full motorway limit applies.
-
-### `RampMergeStartDistance`
-
-Gains speed before the motorway, from `0` to `500` m; `0` (off) by default. Needs `RampMergeSpeedLimit`. When the ramp leads to a motorway with a higher limit that begins within this distance, `RampMergeSpeedPercent` is applied without waiting for the lane change. `250` is a reasonable start.
-
-- While the stock navigation lists a curve tighter than 200 m radius before the motorway, it waits until that curve is passed. Without curve information it does nothing.
-- It does not check for cars in the next lane. Find the gap yourself and brake when needed.
-- If you do not take the motorway the navigation expects, the car can briefly speed up. A new route from the navigation ends it at once.
 
 ### `TollgateSpeed`
 

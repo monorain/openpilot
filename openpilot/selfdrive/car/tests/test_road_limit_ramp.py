@@ -1,3 +1,4 @@
+import itertools
 from types import SimpleNamespace
 
 import pytest
@@ -193,180 +194,163 @@ def test_restore_is_forgotten(event):
   assert run(helper, speed, 100)[-1] == speed
 
 
-def feed(helper, speed, limit, sign, live=False, frames=3000, stock=True, limit_in_use=None):
-  # What update_v_cruise does each cycle: the car's report, the limit carrot_serv passed on, then the set speed.
-  CS = SimpleNamespace(speedLimit=limit if stock else 0, speedLimitFromSign=sign and stock)
-  helper._road_limit_live = live
-  helper.nRoadLimitSpeed = limit if limit_in_use is None else limit_in_use
-  for _ in range(frames):
-    helper._update_limit_source(CS)
+@pytest.mark.parametrize("adjust", [-.01, .5, 1.])
+@pytest.mark.parametrize("lead", [0, 90])
+def test_held_section_limit_leaves_the_set_speed_alone(adjust, lead):
+  # A section enforcement the navigation lost in a tunnel: the car reports its limit as a cap, carrot_serv keeps the road limit.
+  helper = make_casper(80, True)
+  helper.autoRoadSpeedAdjust, helper.autoRoadSpeedLimitOffset = adjust, 12
+  helper.v_lead_kph, helper.d_rel = lead, 30
+  for cap_only, speed in ((True, 85), (True, 60), (False, 85)):
+    CS = SimpleNamespace(speedLimit=80, speedLimitCapOnly=cap_only)
     helper._speed_up_limit = helper._live_road_limit(CS)
-    speed = helper._auto_speed_up(speed)
-    helper.v_ego_kph_set = min(helper.v_ego_kph_set, speed)
-  return speed
+    assert helper._speed_up_limit == (0 if cap_only else 80)
+    if cap_only:
+      assert run(helper, speed, 300)[-1] == speed
+      assert helper._v_cruise_kph_at_brake <= speed
 
 
-def make_sign(set_kph, limit=60, adjust=-.01, offset=15):
+def lower_only(set_kph, limit=80, offset=12, **values):
   helper = make_casper(limit, True)
-  helper.autoRoadSpeedAdjust, helper.autoRoadSpeedLimitOffset, helper.v_ego_kph_set = adjust, offset, set_kph
+  helper.autoRoadSpeedAdjust, helper.autoRoadSpeedLimitOffset, helper.v_ego_kph_set = -.02, offset, set_kph
+  for name, value in values.items():
+    setattr(helper, name, value)
+  assert drive(helper, set_kph, limit) == min(set_kph, limit + offset)
   return helper
 
 
-@pytest.mark.parametrize("adjust, lowered", [(-.01, 65), (.5, 62.5), (1., 50)])
-def test_sign_lowers_gradually_like_navigation(adjust, lowered):
-  helper = make_sign(75, adjust=adjust)
-  assert feed(helper, 75, 50, sign=True, frames=1) == 75
-  assert feed(helper, 75, 50, sign=True) == pytest.approx(lowered)
-
-
-@pytest.mark.parametrize("adjust", [-.01, .5, 1.])
-@pytest.mark.parametrize("lead", [0, 90])
-def test_sign_never_raises_the_drivers_speed(adjust, lead):
-  helper = make_sign(55, limit=30, adjust=adjust)
-  helper.v_lead_kph, helper.d_rel = lead, 30
-  speed = 55
-  for sign_kph in (50, 80, 110, 80):
-    speed = feed(helper, speed, sign_kph, sign=True, frames=300)
-    assert speed == 55
-    speed = feed(helper, speed, sign_kph, sign=True, frames=300, stock=False)  # the camera dropped it, the limit is remembered
-    assert speed == 55
-  assert helper._v_cruise_kph_at_brake <= 55
-
-
-@pytest.mark.parametrize("adjust", [-.01, .5, 1.])
-def test_higher_sign_gives_back_only_what_signs_took(adjust):
-  helper = make_sign(75, adjust=adjust)
-  speed = feed(helper, 75, 40, sign=True)
-  lowered = speed
-  assert speed < 75
-  assert feed(helper, speed, 50, sign=True) == lowered   # still below the earlier limit
-  assert feed(helper, speed, 110, sign=True) == 75
-
-
-def test_button_after_a_sign_is_final():
-  helper = make_sign(75)
-  assert feed(helper, 75, 40, sign=True) == 55
-  assert feed(helper, 70, 40, sign=True) == 70   # RES up to 70
-  assert feed(helper, 70, 80, sign=True) == 70
-
-
-def test_navigation_after_a_sign_works_as_before():
-  helper = make_sign(75)
-  speed = feed(helper, 75, 50, sign=True)
-  # The car already reports the navigation's 80 while carrot_serv still passes on the sign's 50, then catches up.
-  assert feed(helper, speed, 80, sign=False, frames=5, limit_in_use=50) == 65
-  assert feed(helper, speed, 80, sign=False) == 95
-  # Same delay the other way: the sign is reported first, the limit in use is still the navigation's.
-  assert feed(helper, 95, 50, sign=True, frames=5, limit_in_use=80) == 95
-  assert feed(helper, 95, 50, sign=True) == 65
-
-
-@pytest.mark.parametrize("set_kph", [62, 75])  # below limit + offset by the driver's choice, and at it
-def test_same_navigation_limit_after_a_sign_changes_nothing(set_kph):
-  helper = make_sign(set_kph)
-  speed = feed(helper, set_kph, 50, sign=True)
-  assert speed == min(set_kph, 65)
-  assert feed(helper, speed, 60, sign=False) == set_kph
-
-
-def test_navigation_confirming_a_higher_sign_raises_as_before():
-  helper = make_sign(55, limit=40)
-  assert feed(helper, 55, 60, sign=True) == 55
-  assert feed(helper, 55, 60, sign=False) == 75
-
-
-@pytest.mark.parametrize("driver_kph", [50, 90])
-def test_navigation_confirming_a_sign_keeps_the_drivers_choice(driver_kph):
-  helper = make_sign(75, limit=80)
-  assert feed(helper, 75, 60, sign=True) == 75
-  assert feed(helper, driver_kph, 60, sign=True) == driver_kph
-  assert feed(helper, driver_kph, 60, sign=False) == driver_kph
-
-
-def test_delay_between_two_signs_raises_nothing():
-  helper = make_sign(45, limit=30)
-  assert feed(helper, 45, 50, sign=True) == 45
-  assert feed(helper, 45, 60, sign=True, frames=5, limit_in_use=50) == 45  # the next sign is reported, not yet passed on
-  assert feed(helper, 45, 60, sign=True) == 45
-  assert feed(helper, 45, 0, sign=False, limit_in_use=60) == 45
-  assert feed(helper, 45, 60, sign=False) == 75
-
-
-def test_navigation_app_limit_is_not_mistaken_for_a_sign():
-  helper = make_sign(75)
-  speed = feed(helper, 75, 50, sign=True)
-  assert feed(helper, speed, 80, sign=False, stock=False, live=True) == 95
-
-
-def merge(helper, speed, stock, limit_in_use, frames=300):
-  CS = SimpleNamespace(speedLimit=stock, speedLimitFromSign=False, vehicleNaviMergeSpeed=80)
-  helper._road_limit_live, helper.nRoadLimitSpeed = False, limit_in_use
-  for _ in range(frames):
-    helper._update_limit_source(CS)
-    helper._speed_up_limit = helper._live_road_limit(CS)
+def drive(helper, speed, limit, frames=3000, enabled=True, lag=5, camera=False):
+  # carrot_serv keeps the last limit when none is reported (0), and passes a new one on a little later than the car.
+  helper.enabled_last, helper._limit_is_camera = enabled, camera
+  for frame in range(frames):
+    if limit > 0 and frame == lag:
+      helper.nRoadLimitSpeed = limit
+    helper._speed_up_limit = min(limit, helper.nRoadLimitSpeed)
     speed = helper._auto_speed_up(speed)
+    if enabled:
+      helper.v_ego_kph_set = min(helper.v_ego_kph_set, speed)
   return speed
 
 
-@pytest.mark.parametrize("adjust, before, ramp, after", [(-.01, 95, 45, 95), (.5, 85, 57.5, 85)])
-def test_merge_limit_works_like_the_navigation_limit(adjust, before, ramp, after):
-  helper = make_sign(before, limit=80, adjust=adjust)
-  helper._sign_limit = 80  # an earlier 80 sign must not turn the motorway limit into a sign limit
-  assert merge(helper, before, 30, 30, frames=3000) == pytest.approx(ramp)
-  assert merge(helper, ramp, 30, 80) == pytest.approx(after)
-  assert merge(helper, 70, 30, 80) == 70  # the driver's later choice stays
-  assert merge(helper, 70, 80, 80) == 70  # also when the navigation switches
+@pytest.mark.parametrize("set_kph, limits, expected", [
+  (70, (80, 50, 80, 60, 50, 60), (70, 62, 70, 70, 62, 70)),
+  (90, (50, 60, 80, 100), (62, 72, 90, 90)),
+  (55, (30, 80, 0, 80, 110), (42, 55, 55, 55, 55)),
+])
+@pytest.mark.parametrize("lead", [0, 100])
+def test_lower_only_uses_the_lower_of_the_drivers_speed_and_the_limit(set_kph, limits, expected, lead):
+  helper = lower_only(set_kph, limit=100, v_lead_kph=lead, d_rel=30)
+  speeds, speed = [], set_kph
+  for limit in limits:
+    speed = drive(helper, speed, limit)
+    speeds.append(speed)
+  assert tuple(speeds) == expected
 
 
-def test_ramp_limit_in_use_is_not_a_merge():
-  helper = make_sign(45, limit=30)
-  assert merge(helper, 45, 30, 30) == 45
-  assert helper._speed_up_limit == 30
-  merge(helper, 45, 0, 80, frames=1)  # nothing reported now: an old 80 is not live
-  assert helper._speed_up_limit == 0
+def test_lower_only_goes_down_one_kph_at_a_time():
+  helper = lower_only(80)
+  speeds = [80]
+  for _ in range(1500):
+    speeds.append(drive(helper, speeds[-1], 50, frames=1, lag=0))
+  assert speeds[-1] == 62
+  assert max(a - b for a, b in itertools.pairwise(speeds)) == 1
 
 
-def test_partial_merge_limit_raises_in_two_steps():
-  helper = make_sign(45, limit=30)
-  helper._sign_limit = 65  # an earlier sign with the same value must not turn it into a sign limit
-  assert merge(helper, 45, 30, 65) == 80  # limit + offset
-  assert merge(helper, 80, 80, 80) == 95
+@pytest.mark.parametrize("factor, offset, expected", [(1.08, -1, 54), (1.08, 0, 50)])
+def test_lower_only_offset(factor, offset, expected):
+  helper = lower_only(70, offset=offset, limit=80, autoNaviSpeedSafetyFactor=factor)
+  assert drive(helper, 70, 50) == pytest.approx(expected)
 
 
-def test_partial_merge_limit_does_not_lower_the_drivers_speed():
-  helper = make_sign(90, limit=30)
-  assert merge(helper, 90, 30, 65, frames=3000) == 90
+def test_lower_only_works_without_the_automatic_raise_setting():
+  helper = lower_only(70, autoSpeedUptoRoadSpeedLimit=0.)
+  assert drive(helper, 70, 50) == 62
 
 
-def test_partial_merge_limit_follows_a_close_lead_up_to_the_limit():
-  helper = make_sign(51, limit=30)
-  helper.v_lead_kph, helper.d_rel = 90, 20
-  assert merge(helper, 51, 30, 65) == 65
+def test_lower_only_keeps_what_the_driver_sets():
+  helper = lower_only(70)
+  speed = drive(helper, 70, 50)
+  assert drive(helper, 75, 50) == 75       # RES during the lower limit
+  assert drive(helper, 75, 60) == 75       # not lowered by a rising limit
+  assert drive(helper, 75, 50) == 62
+  assert drive(helper, 58, 50) == 58       # and lower: no return to 75
+  assert drive(helper, 58, 80) == 58
+  assert speed == 62
 
 
-@pytest.mark.parametrize("adjust", [-.01, .5, 1.])
-def test_kept_sign_raises_neither_the_set_speed_nor_resume(adjust):
-  # The stock navigation jumps to 80 and the car keeps reporting the sign's 50, also around a camera warning for 80.
-  helper = make_sign(62, limit=60, adjust=adjust, offset=12)
-  helper.v_lead_kph, helper.d_rel = 90, 30
-  speed = feed(helper, 62, 50, sign=True)
-  assert speed <= 62
-  assert feed(helper, speed, 80, sign=True, limit_in_use=50) == speed
-  assert feed(helper, speed, 50, sign=True) == speed
-  assert helper._v_cruise_kph_at_brake <= 62
+def test_lower_only_applies_a_limit_after_a_road_without_one():
+  helper = lower_only(60, limit=50)
+  assert drive(helper, 60, 0) == 60
+  assert drive(helper, 90, 0) == 90        # the driver's speed on the unknown road
+  assert drive(helper, 90, 60) == 72       # higher than the old 50, but new here
+  assert drive(helper, 72, 80) == 90
 
 
-def test_navigation_raises_once_the_kept_sign_ends():
-  helper = make_sign(62, limit=60, offset=12)
-  speed = feed(helper, 62, 50, sign=True)
-  assert feed(helper, speed, 80, sign=False) == 92
+def test_lower_only_with_the_remembered_limit_first():
+  helper = lower_only(60, limit=50)
+  drive(helper, 90, 0)
+  helper.v_ego_kph_set = 60
+  assert drive(helper, 90, 50, frames=10) == 90  # carrot_serv still has the 50 while the car already reports 80
+  assert drive(helper, 90, 80) == 90
 
 
-def test_held_section_limit_leaves_the_set_speed_alone():
-  # A section enforcement the navigation lost in a tunnel: the car reports its limit as a cap, marked like a sign.
-  helper = make_sign(92, limit=80, offset=12)
-  assert feed(helper, 92, 80, sign=False) == 92
-  assert feed(helper, 92, 80, sign=True) == 92
-  assert feed(helper, 85, 80, sign=True) == 85  # set lower by the driver
-  assert feed(helper, 85, 80, sign=False, stock=False) == 85
-  assert feed(helper, 85, 80, sign=False) == 85  # the navigation is back with the same limit
+@pytest.mark.parametrize("limit, resumed", [(50, 62), (80, 70), (60, 70), (40, 52)])
+def test_lower_only_resumes_at_the_lower_speed(limit, resumed):
+  helper = lower_only(70)
+  assert drive(helper, 70, 50) == 62
+  helper._v_cruise_kph_at_brake = 62  # as on braking
+  speed = drive(helper, 62, limit, enabled=False)
+  assert speed == 62 and helper._v_cruise_kph_at_brake == 62  # -1 would put limit + 12 here
+  assert drive(helper, max(speed, helper._v_cruise_kph_at_brake), limit) == resumed
+
+
+def test_braking_during_the_ramp_resumes_at_its_end():
+  helper = lower_only(90)
+  speed = drive(helper, 90, 50, frames=300)
+  assert 62 < speed < 90
+  helper._v_cruise_kph_at_brake = speed
+  speed = drive(helper, speed, 50, enabled=False)
+  assert (speed, helper._v_cruise_kph_at_brake) == (62, 62)
+
+
+def test_lower_only_accepts_the_speed_set_on_engaging():
+  helper = lower_only(70)
+  speed = drive(helper, 70, 50, enabled=False)
+  assert drive(helper, speed + 10, 50) == 80  # SET at 80 while driving
+  assert drive(helper, 80, 60) == 80
+  assert drive(helper, 80, 50) == 62
+
+
+@pytest.mark.parametrize("before, camera, after, expected", [
+  (80, 60, 80, 85), (80, 60, 0, 85), (0, 60, 0, 85), (60, 60, 60, 72), (60, 80, 60, 72),
+  (80, 60, 60, 72),   # the road itself has the lower limit too
+  (60, 60, 0, 72), (0, 60, 60, 72),
+])
+def test_lower_only_ignores_the_limit_of_a_camera(before, camera, after, expected):
+  helper = lower_only(85)
+  speed = drive(helper, 85, before)
+  assert drive(helper, speed, camera, camera=True) == speed  # carrot_serv slows for the camera itself
+  assert drive(helper, speed, after) == expected
+
+
+def test_camera_during_a_ramp_does_not_stop_it():
+  helper = lower_only(90)
+  helper.nRoadLimitSpeed_last = 30  # as at boot
+  speed = drive(helper, 90, 40, frames=300)
+  assert 52 < speed < 90
+  assert drive(helper, speed, 60, camera=True) == 52
+  assert drive(helper, 52, 80) == 90
+
+
+def test_driver_speed_during_a_camera_warning_stays():
+  helper = lower_only(85)
+  assert drive(helper, 75, 60, camera=True) == 75
+  assert drive(helper, 75, 0) == 75
+  assert drive(helper, 75, 80) == 75
+
+
+@pytest.mark.parametrize("app, distance, camera", [(False, 0., False), (False, 1., True), (True, 1., False)])
+def test_camera_limit_is_recognized(app, distance, camera):
+  helper = make_casper(80, True)
+  helper._road_limit_live = app
+  assert helper._camera_limit(SimpleNamespace(speedLimitDistance=distance)) == camera
