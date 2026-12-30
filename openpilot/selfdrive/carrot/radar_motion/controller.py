@@ -54,6 +54,7 @@ from openpilot.selfdrive.carrot.radar_motion.primary import (
   vision_lead_from_model,
   vision_only_lead_allowed,
 )
+from openpilot.selfdrive.carrot.radar_motion.scc_ghost import SccGhost
 from openpilot.selfdrive.carrot.radar_motion.trajectory_cutin import (
   TrajectoryCutInDetector,
 )
@@ -553,6 +554,7 @@ class DPathRadarController:
       DPathStationaryPrimaryHandoffTracker()
     )
     self.scc_lead_two_tracker = DPathSccLeadTwoTracker()
+    self.scc_ghost = SccGhost()
     self.lead_dynamics = RadarLeadDynamics()
     self._stationary_vision_range_mismatch_identity: (
       tuple[str, int] | None
@@ -1011,6 +1013,7 @@ class DPathRadarController:
       self.stationary_shadow_tracker.reset()
       self.stationary_primary_handoff_tracker.reset()
       self.scc_lead_two_tracker.reset()
+      self.scc_ghost.reset()
       self.primary_cut_out_predictor = RadarMotionPredictor(cut_out_only=True)
       self.trajectory_cutout.reset()
       self.lead_dynamics.reset()
@@ -1050,6 +1053,11 @@ class DPathRadarController:
       # SCC-only modes use the OEM-selected longitudinal object. Its lateral
       # field may be fixed at zero or unreliable, so it cannot gate selection.
       primary_match = unconditional_scc_match(points)
+      if self.scc_ghost.update(
+        time_s, v_ego, None if primary_match is None else primary_match.point, vision,
+        math.inf if vision is None else project_to_model_path(path, vision.d_rel, vision.y_rel).d_path,
+      ):
+        primary_match = None  # follow the camera's lead, which is still driving
       self._reset_stationary_vision_range_mismatch()
       self._moving_range_last_point = None
       self._moving_range_last_time_s = None
