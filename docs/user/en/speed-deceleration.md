@@ -207,6 +207,8 @@ The range is -1–20 km/h. It applies to speed and section cameras from stock an
 
 An offset only for the mobile enforcement zones announced by the gasoline Casper's stock navigation. The default `-1` keeps the speed-camera target above. From `0` to `20`, the zone target is the limit plus this value; below a 50 km/h limit it also adds at most 10%. With a 60 km/h limit, `10` gives 70 km/h.
 
+`-2` (ignore) does not slow down for these zones, even while one is being enforced, so watch your speed yourself. Fixed, signal, and section cameras inside the zone still slow the car.
+
 It does not apply to fixed, signal, or section cameras or to external navigation. When another camera is in the zone, the lower target wins. The navigation signal does not tell whether the zone is being enforced at that moment.
 
 ### `AutoNaviSpeedCtrlEnd`

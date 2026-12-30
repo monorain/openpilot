@@ -211,4 +211,9 @@ test("geometry zero label shows vehicle default without a misleading percent suf
   const p = { name: "CenterToFrontRatio", zero_label: { ko: "0 · 차량 기본", en: "0 · Vehicle default" } };
   assert.equal(context.formatSettingDisplayValue(p, 0), "0 · 차량 기본");
   assert.equal(context.formatSettingDisplayValue(p, 60), "60%");
+  const mobile = JSON.parse(readFileSync(new URL("../../../carrot_settings.json", import.meta.url), "utf8")).params
+    .find((item) => item.name === "MobileZoneSpeedLimitOffset");
+  assert.equal(context.formatSettingDisplayValue(mobile, -2), "-2 · 이동식 단속 무시");
+  assert.equal(context.formatSettingDisplayValue(mobile, "-1"), "-1 · 과속카메라와 같게");
+  assert.equal(context.formatSettingDisplayValue(mobile, 5), "5%");
 });

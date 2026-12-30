@@ -875,6 +875,8 @@ function formatSettingDisplayValue(p, value) {
   if (Number(value) === 0 && p?.zero_label) {
     return p.zero_label[LANG] || p.zero_label.en;
   }
+  const valueLabel = p?.value_labels?.[String(Number(value))];
+  if (valueLabel) return valueLabel[LANG] || valueLabel.en;
   if (String(p?.name || "") === "SoundLanguageSetting") {
     return getSoundLanguageSettingOptionLabel(value);
   }

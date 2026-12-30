@@ -251,6 +251,19 @@ def test_mobile_zone_has_its_own_offset(navigation_update, shared, mobile, zone_
   assert (result.desiredSource, result.desiredSpeed) == ("hda", target)
 
 
+@pytest.mark.parametrize("shared", [-1, 0, 5])
+def test_mobile_zone_can_be_ignored_without_ignoring_cameras(navigation_update, shared):
+  _, CS, update = navigation_update
+  update.values.update(AutoNaviSpeedCtrlMode=3, AutoNaviSpeedLimitOffset=shared, MobileZoneSpeedLimitOffset=-2)
+  CS.vehicleNaviMobileZoneSpeed, CS.vehicleNaviMobileZoneDistance = 50, 1
+  result = update()
+  assert (result.desiredSource, result.desiredSpeed) == ("road", 200)
+  CS.speedLimit, CS.speedLimitDistance = 60, 1
+  assert update().desiredSpeed == 60 + max(shared, 0)  # a fixed camera inside the zone
+  update.values.update(MobileZoneSpeedLimitOffset=-1)
+  assert update().desiredSpeed == 50 + max(shared, 0)
+
+
 @pytest.mark.parametrize("mobile", [0, 20])
 def test_mobile_zone_offset_leaves_other_cameras_alone(navigation_update, mobile):
   _, CS, update = navigation_update

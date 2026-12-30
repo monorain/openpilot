@@ -163,7 +163,7 @@ def test_camera_limit_offset_is_off_by_default_and_next_to_the_factor(settings, 
 
 def test_mobile_zone_offset_follows_the_camera_offset(settings, params):
   offset = next(p for p in params if p["name"] == "MobileZoneSpeedLimitOffset")
-  assert (offset["min"], offset["max"], offset["default"], offset["unit_sentinels"]) == (-1, 20, -1, [-1])
+  assert (offset["min"], offset["max"], offset["default"], offset["unit_sentinels"]) == (-2, 20, -1, [-2, -1])
   assert '{"MobileZoneSpeedLimitOffset", {PERSISTENT, INT, "-1"}}' in PARAMS_KEYS_PATH.read_text(encoding="utf-8")
   driving = next(category for category in settings["menu"] if category["id"] == "DRIVING")
   speed = next(group for group in driving["groups"] if group["id"] == "SPEED")
@@ -905,6 +905,15 @@ def test_declared_nonzero_min_and_zero_labels_are_well_formed(params):
       assert item['min'] == item['default'] == 0
       assert 0 < item['nonzero_min'] <= item['max']
       assert set(item['zero_label']) == {'ko', 'en', 'zh'}
+
+
+def test_declared_value_labels_are_well_formed(params):
+  labelled = [item for item in params if 'value_labels' in item]
+  assert [item['name'] for item in labelled] == ['MobileZoneSpeedLimitOffset']
+  for item in labelled:
+    assert all(item['min'] <= int(value) <= item['max'] for value in item['value_labels'])
+    assert all(set(labels) == {'ko', 'en', 'zh'} for labels in item['value_labels'].values())
+    assert set(item['unit_sentinels']) == {int(value) for value in item['value_labels']}
 
 
 def test_carrot_cruise_mode(params):

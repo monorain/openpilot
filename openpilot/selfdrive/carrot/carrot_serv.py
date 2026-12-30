@@ -129,6 +129,7 @@ RAMP_TAPER_LEAD_SEC = 2.0
 BUMP_GAS_FLOOR_RESUME_MAX_KPH = 60.0
 TOLLGATE_MIN_KPH = 30.0
 TOLLGATE_END_S = 2.0  # the speed is reached this long before the gate
+MOBILE_ZONE_IGNORE = -2  # MobileZoneSpeedLimitOffset: do not slow down for the zone
 # Hold an imminent stock speed bump briefly by wheel distance when CAN 0x093 drops out mid-approach
 # (e.g. 3c8 s23: 58.1 m -> 0 m -> 39.0 m for 1.04 s). Cleared immediately on gas/brake/turn/cancel.
 VEHICLE_BUMP_DROPOUT_HOLD_MAX_DIST = 80.0
@@ -578,6 +579,7 @@ class CarrotServ:
 
   def _vehicle_mobile_zone_enabled(self, CS):
     return (not self.external_navigation_active and self.autoNaviSpeedCtrlMode >= 3 and self.vehicleSpeedCameraControlMode > 0 and
+            self.mobileZoneSpeedLimitOffset != MOBILE_ZONE_IGNORE and
             getattr(CS, "vehicleNaviMobileZoneSpeed", 0) > 0 and getattr(CS, "vehicleNaviMobileZoneDistance", 0) > 0 and
             not (self.vehicleSpeedCameraControlMode == 3 and CS.gasPressed))
 
