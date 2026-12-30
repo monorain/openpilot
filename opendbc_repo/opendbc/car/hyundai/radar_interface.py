@@ -15,7 +15,7 @@ from opendbc.can import CANParser
 from opendbc.car import Bus, structs
 from opendbc.car.interfaces import RadarInterfaceBase
 from opendbc.car.radar_lead_filter import RadarLeadFilter
-from opendbc.car.hyundai.values import DBC, HyundaiFlags, HyundaiExtFlags
+from opendbc.car.hyundai.values import CAR, DBC, HyundaiFlags, HyundaiExtFlags
 from openpilot.common.params import Params
 from opendbc.car.hyundai.hyundaicanfd import CanBus
 from opendbc.car.hyundai.radar_group3 import Group3Object, Group3TrackIds
@@ -29,6 +29,7 @@ RADAR_GROUP4_MAX_LONG_DIST = 325.0
 RADAR_GROUP4_MAX_YREL = 6.0
 RADAR_START_ADDR_CANFD1 = 0x210
 RADAR_MSG_COUNT1 = 16
+SCC_OBJECT_MAX_AGE_NS = 150_000_000
 RADAR_START_ADDR_CANFD2 = 0x3A5  # Group 2; Group 1 uses two 0x210 messages. Pending validation.
 RADAR_MSG_COUNT2 = 32
 RADAR_START_ADDR_CANFD3 = 0x400
@@ -246,6 +247,19 @@ def get_corner_object_430_can_parser(CP, enabled):
   messages = [(f"CORNER_RADAR_430_OBJECTS_{addr:x}", 33) for addr in range(CORNER_OBJECT_430_LEFT_START_ADDR, CORNER_OBJECT_430_LEFT_START_ADDR + CORNER_OBJECT_430_MSG_COUNT_PER_SIDE)]
   messages += [(f"CORNER_RADAR_430_OBJECTS_{addr:x}", 33) for addr in range(CORNER_OBJECT_430_RIGHT_START_ADDR, CORNER_OBJECT_430_RIGHT_START_ADDR + CORNER_OBJECT_430_MSG_COUNT_PER_SIDE)]
   return CANParser(CORNER_OBJECT_430_DBC, messages, CAN.ACAN)
+
+def get_scc_object_can_parser(CP, radar_track_mode):
+  # The gasoline Casper is a classic CAN car, but its radar sends the CAN FD object list (0x210-0x21F, two objects each, 20 Hz)
+  # on bus 1. SCC-only modes compare the SCC target with it. Optional: a car without it keeps working on SCC11 alone.
+  if CP.carFingerprint != CAR.HYUNDAI_CASPER or radar_track_mode not in (-1, 0):
+    return None
+  messages = [(f"RADAR_TRACK_{addr:x}", math.nan) for addr in range(RADAR_START_ADDR_CANFD1, RADAR_START_ADDR_CANFD1 + RADAR_MSG_COUNT1)]
+  try:
+    return CANParser('hyundai_canfd_radar_generated', messages, 1)
+  except FileNotFoundError:  # made by the build; the SCC target alone is no worse than before
+    print("RadarInterface: no object list definition, SCC target only")
+    return None
+
 
 def get_radar_can_parser_scc(CP):
   CAN = CanBus(CP)
@@ -617,6 +631,7 @@ class RadarInterface(RadarInterfaceBase):
     use_scc_parser = self.bosch is not None or not (self.radar_tracks and not self.canfd and not (CP.flags & HyundaiFlags.CAMERA_SCC))
     self.rcp_scc = get_radar_can_parser_scc(CP) if use_scc_parser else None
     self.trigger_msg_scc = 416 if self.canfd else 0x420
+    self.rcp_scc_objects = get_scc_object_can_parser(CP, self.radar_track_mode)
 
     self.trigger_msg_tracks = self.radar_start_addr + self.radar_required_msg_count - 1
     self.trigger_msg_corner_objects = CORNER_OBJECT_235_START_ADDR + CORNER_OBJECT_235_MSG_COUNT - 1
@@ -776,6 +791,8 @@ class RadarInterface(RadarInterfaceBase):
     if self.rcp_scc is not None:
       vls_s = self.rcp_scc.update(can_strings)
       self.updated_scc.update(vls_s)
+    if self.rcp_scc_objects is not None:
+      self.rcp_scc_objects.update(can_strings)
 
     track_ready = False
     if self.bosch is not None:
@@ -886,7 +903,30 @@ class RadarInterface(RadarInterfaceBase):
         (self.rcp_corner_objects_430 is not None and not self.rcp_corner_objects_430.can_valid)):
       ret.errors.canError = True
     ret.points = [point for point in self.pts.values() if point.measured]
+    if self.rcp_scc_objects is not None:
+      ret.displayPoints = self._scc_objects()
     return ret
+
+  def _scc_objects(self):
+    # Raw objects, separate from the control points: they carry no filter and never become a lead.
+    now_ns = self.rcp_scc.ts_nanos["SCC11"]["ACC_ObjDist"]
+    points = []
+    for index in range(RADAR_MSG_COUNT1):
+      name = f"RADAR_TRACK_{RADAR_START_ADDR_CANFD1 + index:x}"
+      msg = self.rcp_scc_objects.vl[name]
+      if abs(now_ns - self.rcp_scc_objects.ts_nanos[name]["LONG_DIST1"]) > SCC_OBJECT_MAX_AGE_NS:
+        continue
+      for half in (1, 2):
+        seen, d_rel = int(msg[f"VALID_CNT{half}"]), msg[f"LONG_DIST{half}"]
+        if seen <= 0 or d_rel <= 0:
+          continue
+        point = structs.RadarData.RadarPoint()
+        point.trackId, point.radarSource, point.measured = 32 + 2 * index + half - 1, "frontRadar", True
+        point.dRel, point.yRel, point.vRel = d_rel, msg[f"LAT_DIST{half}"], msg[f"REL_SPEED{half}"]
+        point.vLead, point.aRel, point.yvRel = self.v_ego + point.vRel, float("nan"), msg[f"LAT_SPEED{half}"]
+        point.trackState = min(seen, 255)  # radar cycles this object has been seen
+        points.append(point)
+    return points
 
   def _update(self, updated_messages):
     if self.radar_group3:

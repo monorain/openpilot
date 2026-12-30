@@ -1000,6 +1000,7 @@ class DPathRadarController:
     model: Any,
     yaw_rate_rad_s: float = 0.0,
     radar_to_model_time_s: float = 0.0,
+    object_points: Any = (),
   ) -> DPathRadarOutput:
     path = _model_path(model)
     if len(path) < 2:
@@ -1056,6 +1057,9 @@ class DPathRadarController:
       if self.scc_ghost.update(
         time_s, v_ego, None if primary_match is None else primary_match.point, vision,
         math.inf if vision is None else project_to_model_path(path, vision.d_rel, vision.y_rel).d_path,
+        # evidence only: these never become leads and do not reach the cut-in prediction
+        [(point, project_to_model_path(path, point.d_rel, point.y_rel).d_path)
+         for point in self._points_at_model_time(object_points, v_ego, radar_to_model_time_s)],
       ):
         primary_match = None  # follow the camera's lead, which is still driving
       self._reset_stationary_vision_range_mismatch()

@@ -101,6 +101,8 @@ def _model_measurement_time_s(sm: messaging.SubMaster) -> float:
 class DPathRadarD:
   """Own and publish radarState without importing controls.radard."""
 
+  scc_objects = False  # compare the SCC target with the radar's object list
+
   def __init__(self, CP: car.CarParams) -> None:
     params = Params()
     enable_radar_tracks = effective_radar_track_mode(
@@ -118,6 +120,7 @@ class DPathRadarD:
       front_radar_measurement_delay_s=front_radar_distance_delay_s(CP),
       production_live_tracks=True,
     )
+    self.scc_objects = CP.carFingerprint == "HYUNDAI_CASPER" and enable_radar_tracks in (-1, 0)
     self.radar_state = log.RadarState.new_message()
     self.radar_state_valid = False
 
@@ -145,6 +148,7 @@ class DPathRadarD:
       model=sm["modelV2"],
       yaw_rate_rad_s=_yaw_rate(sm["livePose"]),
       radar_to_model_time_s=model_time_s - radar_time_s,
+      object_points=rr.displayPoints if self.scc_objects else (),
     )
     self.radar_state.leadOne = output.lead_one or empty_lead()
     self.radar_state.leadTwo = output.lead_two or empty_lead()

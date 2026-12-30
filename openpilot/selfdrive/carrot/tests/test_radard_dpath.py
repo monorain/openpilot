@@ -324,3 +324,42 @@ def test_replay_restores_source_policy_from_late_metadata(tmp_path, brand, unava
   frames = load_frames(path)
   assert len(frames) == 1
   assert frames[0].recorded_radar_track_mode == expected
+
+
+@pytest.mark.parametrize("fingerprint, mode, used", [
+  ("HYUNDAI_CASPER", 0, True), ("HYUNDAI_CASPER", -1, True), ("HYUNDAI_CASPER", 1, False), ("HYUNDAI_SONATA", 0, False),
+])
+def test_only_the_casper_compares_the_scc_target_with_the_object_list(monkeypatch, fingerprint, mode, used):
+  from openpilot.selfdrive.carrot.radar import radard_dpath
+
+  class FakeParams:
+    def get_int(self, key):
+      return mode if key == "EnableRadarTracks" else 0
+
+  monkeypatch.setattr(radard_dpath, "Params", FakeParams)
+  CP = radard_dpath.car.CarParams.new_message(carFingerprint=fingerprint, brand="hyundai")
+  radar = radard_dpath.DPathRadarD(CP)
+  seen = {}
+
+  class Stop(Exception):
+    pass
+
+  def update(**kwargs):
+    seen.update(kwargs)
+    raise Stop
+
+  monkeypatch.setattr(radar.controller, "update", update)
+  rr = radard_dpath.car.RadarData.new_message()
+  rr.displayPoints = [{"trackId": 32, "dRel": 20.0, "measured": True}]
+
+  class SM(dict):
+    logMonoTime = {"modelV2": 2_000_000_000, "carState": 2_000_000_000, "liveTracks": 2_000_000_000}
+
+    def all_checks(self):
+      return True
+
+  sm = SM(modelV2=SimpleNamespace(timestampEof=0), carState=SimpleNamespace(vEgo=10.0), livePose=None)
+  monkeypatch.setattr(radard_dpath, "_yaw_rate", lambda _pose: 0.0)
+  with pytest.raises(Stop):
+    radar.update(sm, rr)
+  assert len(seen["object_points"]) == int(used) and len(seen["radar_points"]) == 0
