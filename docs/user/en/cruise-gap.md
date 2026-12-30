@@ -157,7 +157,9 @@ It acts once per stop, when all of these hold:
 - Acceleration is requested while the car is fully stopped. Method `1` needs 0.2 s of it in total (pauses of up to 0.2 s in the request are ignored); method `2` does not wait.
 - No pedal or cruise button is pressed, and neither soft hold nor auto hold is active.
 
-If the tracked car changes to something nearer, it still counts as leaving when it is at least 30 cm beyond the original standing position and moving away. Something farther away must first be seen standing for 1 s again.
+If the tracked car changes to something nearer, it still counts as leaving when it is at least 30 cm beyond the original standing position and moving away. A jump of up to 2 m farther, as when camera and radar take turns, is taken as the same car. After a larger jump or a lost car, the next one must first be seen standing for 1 s again.
+
+After a short crawl (above about 1 km/h) the next stop counts as a new one and may use it again. No signal is sent while the car rolls.
 
 If a condition fails or the car moves meanwhile, normal signals return at once. Method 2, however, completes its signal when only the acceleration request pauses. It does nothing at a light without a car ahead.
 

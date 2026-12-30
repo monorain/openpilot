@@ -19,10 +19,12 @@ STOP_REQ = 2
 
 DT = 0.02                   # SCC messages go out at 50 Hz
 STANDSTILL_MS = 0.1
-REARM_MS = 1.0              # one attempt per stop
+MOVING_MS = 1.0
+REARM_MS = 0.3              # one attempt per stop. Recorded: 0.8 m/s, then the next stop, whose request was ignored without an attempt
 LEAD_STEADY_S = 1.0         # the lead must first be seen standing: a lost target must not count as a departure
 LEAD_STEADY_MS = 0.3
 LEAD_JUMP_M = 1.0
+LEAD_SAME_M = 2.0           # a target this much farther is the same car (less than a car length); most jumps while standing are 1-2 m
 LEAD_GONE_M = 0.3
 # How long the ESC may follow the acceleration request by itself. Recorded: ignored every time, so STOP_REQ does not wait. CRUISE_OFF ends
 # when the request pauses, and a new request does so within 0.06 s: starting at once would waste the only attempt.
@@ -46,13 +48,16 @@ class CasperRestart:
     self.reset()
 
   def reset(self):
+    self.resume_accel = None
+    self._next_stop()
+
+  def _next_stop(self):
     self.used = False
     self.wait = 0.0
     self.pause = 0.0
     self.off = 0.0
     self.pulse = OFF
     self.hold_accel = HOLD_ACCEL
-    self.resume_accel = None
     self._forget_lead()
 
   def _forget_lead(self):
@@ -61,10 +66,14 @@ class CasperRestart:
     self.lead_stopped_at = None
 
   def _lead_departing(self, visible, distance, rel_speed):
-    # A target farther away may only have become visible because the standing one was lost. A nearer one (recorded: camera to radar,
-    # 6.4 to 4.3 m) leaves the known standstill position valid: it still has to be beyond that and moving away.
-    if not visible or distance <= 0 or (self.lead_last > 0 and distance - self.lead_last > LEAD_JUMP_M):
+    # A target much farther away may only have become visible because the standing one was lost. A little farther (recorded: radar to
+    # camera, 3.0 to 4.2 m, 0.4 s before the car left) is the same car, so where it stood moves along. A nearer one (recorded: camera to
+    # radar, 6.4 to 4.3 m) leaves the known standstill position valid: it still has to be beyond that and moving away.
+    jump = distance - self.lead_last if self.lead_last > 0 else 0.0
+    if not visible or distance <= 0 or jump > LEAD_SAME_M:
       self._forget_lead()
+    elif jump > LEAD_JUMP_M and self.lead_stopped_at is not None:
+      self.lead_stopped_at += jump
     self.lead_last = distance if visible else 0.0
     if self.lead_last <= 0:
       return False
@@ -81,9 +90,11 @@ class CasperRestart:
 
   def update(self, method, pulse_time, engaged, driver, v_ego, stopping, accel, lead):
     """(OFF, CRUISE_OFF or STOP_REQ to send now, acceleration to send). driver: any pedal, cruise button or hold. lead: (visible, distance, relative speed)."""
-    if method not in (CRUISE_OFF, STOP_REQ) or pulse_time <= 0 or not engaged or v_ego > REARM_MS:
+    if method not in (CRUISE_OFF, STOP_REQ) or pulse_time <= 0 or not engaged or v_ego > MOVING_MS:
       self.reset()
       return OFF, accel
+    if v_ego > REARM_MS:
+      self._next_stop()  # the acceleration after the pulse keeps rising
 
     if stopping and accel < 0:
       self.hold_accel = accel
@@ -107,7 +118,7 @@ class CasperRestart:
         self.wait = 0.0
       elif requested:
         self.wait += DT
-      if self.wait > WAIT_S[method] - DT / 2 and requested and departing:
+      if waiting and self.wait > WAIT_S[method] - DT / 2 and requested and departing:
         self.used = True
         self.off = pulse_time
         self.pulse = method

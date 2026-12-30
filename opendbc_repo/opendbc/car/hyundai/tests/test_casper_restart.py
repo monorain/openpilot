@@ -56,6 +56,40 @@ def test_next_stop_may_try_again():
   assert off_count(drive(restart, 4, lead_speed=1.0)[0])
 
 
+@pytest.mark.parametrize("speed, again", [(0.25, False), (0.8, True)])
+def test_stop_after_a_short_crawl_may_try_again(speed, again):
+  # Recorded: 0.8 m/s after the first start, then a 26 s stop whose acceleration request was ignored without an attempt.
+  restart = stopped(method=STOP_REQ, off_time=0.1)
+  assert off_count(drive(restart, 2, method=STOP_REQ, off_time=0.1, lead_speed=1.0)[0]) == 5
+  drive(restart, 1.5, method=STOP_REQ, off_time=0.1, v_ego=speed, lead=5.0)
+  drive(restart, 3, method=STOP_REQ, off_time=0.1, stopping=True, accel=-0.5)
+  assert off_count(drive(restart, 2, method=STOP_REQ, off_time=0.1, lead_speed=1.0)[0]) == (5 if again else 0)
+
+
+def test_lead_must_stand_while_the_car_stands():
+  # Following at the same slow speed is not a standing lead.
+  restart = CasperRestart()
+  _, lead = drive(restart, 3, method=STOP_REQ, v_ego=0.8)
+  assert off_count(drive(restart, 2, method=STOP_REQ, lead=lead, lead_speed=1.0)[0]) == 0
+
+
+@pytest.mark.parametrize("method", [CRUISE_OFF, STOP_REQ])
+@pytest.mark.parametrize("v_ego", [0.15, 0.25, 0.8])
+def test_rolling_car_gets_no_pulse(method, v_ego):
+  # Recorded: a single StopReq=1 message at 2.8 km/h.
+  restart, lead = departed()
+  assert off_count(drive(restart, 3, method=method, lead=lead, lead_speed=1.0, v_ego=v_ego)[0]) == 0
+
+
+def test_acceleration_keeps_rising_when_the_car_starts_to_move():
+  restart = stopped(method=STOP_REQ, off_time=0.1)
+  sent, lead = drive(restart, 0.42, method=STOP_REQ, off_time=0.1, accel=2.0, lead_speed=1.0)
+  assert sent[-1][0] == 0 and sent[-6][0] == STOP_REQ
+  after, _ = drive(restart, 1, method=STOP_REQ, off_time=0.1, accel=2.0, lead=lead, lead_speed=1.0, v_ego=0.5)
+  accels = [accel for _, accel in sent[-1:] + after]
+  assert accels[-1] > 1.0 and max(b - a for a, b in zip(accels, accels[1:], strict=False)) <= 0.02 + 1e-9
+
+
 @pytest.mark.parametrize("off_time, frames", [(0.0, 0), (0.05, 2), (0.3, 15), (1.0, 50)])
 def test_off_time_setting(off_time, frames):
   assert off_count(drive(stopped(off_time=off_time), 5, off_time=off_time, lead_speed=1.0)[0]) == pytest.approx(frames, abs=1)
@@ -138,6 +172,29 @@ def test_nearer_target_must_itself_be_leaving(new_lead):
   restart = stopped(lead=3.0)
   drive(restart, 2.2, stopping=True, accel=-0.5, lead=3.0, lead_speed=1.5)
   assert off_count(drive(restart, 0.6, **new_lead)[0]) == 0  # the last one moved 0.24 m
+
+
+@pytest.mark.parametrize("jump, pulse", [(1.2, True), (1.9, True), (2.3, False), (8.0, False)])
+@pytest.mark.parametrize("standing_after", [0.0, 0.4])
+def test_same_car_seen_a_little_farther(jump, pulse, standing_after):
+  # Recorded: 3.0 m in the radar, 4.2 m in the camera, 0.4 s before the car left; the request was then ignored for 2 s without an attempt.
+  restart = stopped(method=STOP_REQ, lead=3.0)
+  sent, lead = drive(restart, standing_after, method=STOP_REQ, stopping=True, accel=-0.5, lead=3.0 + jump)
+  sent += drive(restart, 2, method=STOP_REQ, lead=lead, lead_speed=1.0)[0]
+  assert bool(off_count(sent)) == pulse
+
+
+@pytest.mark.parametrize("start", [0.0, 0.5])
+def test_farther_sight_alone_is_not_a_departure(start):
+  restart = CasperRestart()
+  drive(restart, 3, method=STOP_REQ, stopping=True, accel=-0.5, lead=3.0)
+  lead, sent = 3.0, []
+  for k in range(20):
+    lead = 4.2 if k % 2 == 0 else 3.0
+    sent += drive(restart, 0.2, method=STOP_REQ, lead=lead, lead_speed=0.0)[0]
+  assert off_count(sent) == 0
+  sent = drive(restart, 0.22, method=STOP_REQ, lead=4.2, lead_speed=1.0)[0]  # 0.22 m from where it stands in this sensor
+  assert off_count(sent) == 0
 
 
 @pytest.mark.parametrize("gap", [0, 0.1, 0.5])
