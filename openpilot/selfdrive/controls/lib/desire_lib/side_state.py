@@ -7,6 +7,7 @@ from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.controls.lib.cutin_helpers import is_corner_track_id, is_stable_corner_track_id
 
 from .lane_math import calculate_lane_width
+from .front_gap import FrontGap, blocking_car
 from .hysteresis import ExistCounter
 
 
@@ -69,6 +70,7 @@ class SideState:
   # obstacles
   object_detected_count: int = 0
   side_object_detected: bool = False
+  front_gap: FrontGap = field(default_factory=FrontGap)
 
   # BSD hold (after detection)
   bsd_hold_counter: int = 0
@@ -168,6 +170,11 @@ class SideState:
     else:
       self.bsd_hold_counter = 0
       self._reset_bsd_receding_track()
+
+  def update_front_gap(self, v_ego: float, cars, modeldata):
+    """Cars of the object list ahead in this lane; call after update_obstacles."""
+    if self.front_gap.update(blocking_car(v_ego, cars, modeldata, self.name == "left") is not None):
+      self.side_object_detected = True
 
   def _reset_bsd_receding_track(self):
     self.bsd_receding_track_id = -1

@@ -22,6 +22,7 @@ from openpilot.selfdrive.controls.lib.desire_lib.constants import (
 )
 from openpilot.selfdrive.controls.lib.desire_lib.side_state import SideState
 from openpilot.selfdrive.controls.lib.desire_lib.atc_gap import target_front_clear
+from openpilot.selfdrive.controls.lib.desire_lib.front_gap import DrivenObjects
 from openpilot.selfdrive.controls.lib.desire_lib.maneuver_classifier import classify_maneuver_type
 from openpilot.selfdrive.controls.lib.desire_lib.lever import LEVER_REQUEST_WAIT_S, LaneCrossing, LeverForcedTurn, LeverRequestWait, lever_maneuver
 
@@ -60,6 +61,9 @@ class DesireHelper:
     # Only a car whose carcontroller may kick the lamp (CanfdBlinkerKick: HyundaiSafetyFlags.CANFD_BLINKER_KICK, set by
     # modeld from CarParams) takes lamp ownership for it; every other car keeps the previous lamp interpretation.
     self.kick_supported = kick_supported
+    # The only car whose radar lists the next lanes without radarState having them (see front_gap.py).
+    self.driven_objects = DrivenObjects() if fingerprint == 'HYUNDAI_CASPER' else None
+    self.object_points = ()
     self.tbt_lane_signal = False
     self.tbt_lane_input = False
     self.bluetooth_lane_signal = BLINKER_NONE
@@ -463,6 +467,10 @@ class DesireHelper:
                                bsd_hold_sec=2.0, radar_objects=radarState.leadsLeft)
     self.right.update_obstacles(v_ego, radarState.leadRight, carstate.rightBlindspot, ignore_bsd,
                                 bsd_hold_sec=2.0, radar_objects=radarState.leadsRight)
+    if self.driven_objects is not None:
+      cars = self.driven_objects.update(v_ego, self.object_points)
+      self.left.update_front_gap(v_ego, cars, modeldata)
+      self.right.update_front_gap(v_ego, cars, modeldata)
 
     # compute available (include BSD+object)
     if self.laneLineCheck >= 1:
@@ -494,8 +502,9 @@ class DesireHelper:
   # ─────────────────────────────────────────────
   def update(self, carstate, modeldata, lateral_active, lane_change_prob, carrotMan, radarState, *,
              indicator_valid=False, indicator_curvature=None, assistant_valid=False, turn_hold_allowed=False, turn_pose=None,
-             indicator_yaw_rate=None, atc_valid=False):
+             indicator_yaw_rate=None, atc_valid=False, object_points=()):
     self.frame += 1
+    self.object_points = object_points
     self._update_params_periodic()
     if self.boundary_indicator_supported:
       indicator_now = time.monotonic()
@@ -901,6 +910,10 @@ class DesireHelper:
                     can_start = True
                 elif bsd_active:
                   if torque_applied and (not block_lanechange_bsd):
+                    can_start = True
+                elif driver_enabled and side.front_gap.blocked:
+                  # The driver may overrule a car ahead in that lane by steering, as with the blind spot.
+                  if torque_applied and side.lane_change_available_geom and not block_lanechange_bsd:
                     can_start = True
                 elif self.laneChangeNeedTorque > 0 or (self.next_lane_change and not atc_repeat_ready):
                   if torque_applied:

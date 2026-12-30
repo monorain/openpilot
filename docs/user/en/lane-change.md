@@ -152,6 +152,12 @@ This setting changes only the wait **before the lane change starts**. It does no
 
 Vehicle BSD is an assistive signal. It cannot cover every fast-closing vehicle, motorcycle, object outside its sensing area, adverse condition, or sensor fault. Never interpret the absence of a BSD warning as proof that no vehicle is behind you.
 
+#### Cars ahead in the target lane (gasoline Casper)
+
+With `EnableRadarTracks` at `0` or `-1`, the radar's object list is also checked for cars ahead in the target lane. Entry waits while such a car is right beside the front of yours, would leave too small a gap, or would need hard braking to follow. It starts when the lane clears while the turn signal is still on. Steering torque in the same direction overrides this, except when `LaneChangeBsd` is `1`. A lane change that has started is never cancelled.
+
+The radar only sees ahead, not beside or behind. To tell cars from roadside structures, only objects seen driving at some time count, so a car that was already standing when it came into view does not block the change.
+
 ### `ShareData` — ONNX lane and BSD detection
 
 Enable **Carrot Web → Settings → Driving → Steering → ONNX Lane & BSD → ONNX Lane and BSD Detection**. This setting runs the lane-type ONNX. Camera BSD has a separate `OnnxBsdEnabled` switch in the detail screen and defaults to off; an existing saved `ShareData` value is preserved. The service starts after onroad initialization and model/CAN/Panda readiness have settled for 0.5 seconds. Engaging cruise is not required. It stops offroad and waits again at the next onroad start.
