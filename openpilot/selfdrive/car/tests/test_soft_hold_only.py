@@ -12,7 +12,7 @@ class Drive:
   """The cruise helper with openpilot's engagement around it: a request engages a few frames later, the brake pedal disengages."""
 
   def __init__(self, monkeypatch, can_engage=True, lead=0., **settings):
-    values = {'SoftHoldOnly': 1, 'AutoCruiseControl': 0, 'SoftHoldOnCancel': 0, 'AutoGasTokSpeed': 200, 'AutoGasCancelSpeed': 30, 'CruiseOnDist': 400,
+    values = {'SoftHoldOnly': 1, 'AutoCruiseControl': 0, 'SoftHoldOnCancel': 0, 'SoftHoldGearDelay': 20, 'AutoGasTokSpeed': 200, 'AutoGasCancelSpeed': 30, 'CruiseOnDist': 400,
               'CruiseSpeedUnit': 10, 'CruiseSpeedUnitBasic': 1, 'CruiseButtonLongDelay': 40, **settings}
 
     class Settings:
@@ -173,3 +173,40 @@ def test_auto_cruise_keeps_its_own_soft_hold(monkeypatch):
     assert not drive.helper.soft_hold_only
     drive.stop()
     assert drive.held
+
+
+def shift_to_drive(monkeypatch, gear, wait, **settings):
+  drive = Drive(monkeypatch, **settings)
+  drive.run(1.0, gearShifter=gear, brakePressed=True)
+  drive.run(wait, gearShifter='drive', brakePressed=False, vEgo=3.)
+  return drive.run(1.0, brakePressed=True, vEgo=0.).run(1.0, brakePressed=False)
+
+
+@pytest.mark.parametrize('gear', ['reverse', 'park', 'neutral'])
+@pytest.mark.parametrize('delay', [5, 10, 20, 60])
+def test_no_hold_for_the_set_time_after_shifting_to_drive(monkeypatch, gear, delay):
+  assert shift_to_drive(monkeypatch, gear, delay - 1., SoftHoldGearDelay=delay).ended
+  assert shift_to_drive(monkeypatch, gear, delay + .1, SoftHoldGearDelay=delay).held
+
+
+@pytest.mark.parametrize('value,delay', [(0, 0), (-5, 0), (90, 60)])
+def test_wait_is_limited_to_its_range(monkeypatch, value, delay):
+  assert shift_to_drive(monkeypatch, 'reverse', delay + .1, SoftHoldGearDelay=value).held
+  if delay:
+    assert shift_to_drive(monkeypatch, 'reverse', delay - 1., SoftHoldGearDelay=value).ended
+
+
+@pytest.mark.parametrize('delay', [0, 60])
+def test_auto_cruise_keeps_its_20_seconds(monkeypatch, delay):
+  settings = dict(AutoCruiseControl=1, SoftHoldGearDelay=delay)
+  assert not shift_to_drive(monkeypatch, 'reverse', 19., **settings).held
+  assert shift_to_drive(monkeypatch, 'reverse', 20.1, **settings).held
+
+
+def test_brake_kept_pressed_since_the_shift(monkeypatch):
+  drive = Drive(monkeypatch, SoftHoldGearDelay=5)
+  drive.run(1.0, gearShifter='reverse', brakePressed=True).run(5.4, gearShifter='drive')
+  assert drive.helper._soft_hold_active == 0
+  drive.run(0.4)
+  assert drive.helper._soft_hold_active == 1
+  assert drive.run(1.0, brakePressed=False).held

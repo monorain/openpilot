@@ -86,6 +86,7 @@
               "params": [
                 "AutoCruiseControl",
                 "SoftHoldOnly",
+                "SoftHoldGearDelay",
                 "SoftHoldOnCancel",
                 "AutoGasTokSpeed",
                 "AutoGasCancelSpeed",
@@ -2280,7 +2281,7 @@
       "name": "SoftHoldOnly",
       "title": "소프트홀드만 사용(0)",
       "descr": "오토크루즈제어가 0일 때만 작동함.\n켬: 브레이크로 정차 후 발을 떼도 정차 유지. 크루즈 자동 켜짐은 사용하지 않음\n가속페달을 밟으면 크루즈까지 꺼짐",
-      "related": ["AutoCruiseControl", "SoftHoldOnCancel"],
+      "related": ["AutoCruiseControl", "SoftHoldGearDelay", "SoftHoldOnCancel"],
       "egroup": "AUTOCRUISE",
       "etitle": "Soft Hold Only(0)",
       "edescr": "Works only while Auto Cruise control is 0.\nOn: Keeps a stop made with the brake after you release it, without automatic cruise activation\nPressing the accelerator also turns cruise off",
@@ -2290,6 +2291,23 @@
       "min": 0,
       "max": 1,
       "default": 0,
+      "unit": 1
+    },
+    {
+      "group": "오토크루즈",
+      "name": "SoftHoldGearDelay",
+      "title": "소프트홀드만 사용: D 변속 후 대기(20초)",
+      "descr": "소프트홀드만 사용을 켰을 때, R/P/N에서 D로 바꾼 뒤 정차 유지를 쓰지 않는 시간.\n짧으면 주차 중에도 정차가 유지될 수 있음\nRES/+ 또는 SET/−를 누르면 대기가 바로 끝남",
+      "related": ["SoftHoldOnly"],
+      "egroup": "AUTOCRUISE",
+      "etitle": "Soft Hold Only: Wait After Shifting to D(20s)",
+      "edescr": "With Soft Hold Only on, time without a hold after shifting from R/P/N to D.\nA short time can hold the car while parking\nRES/+ or SET/− ends the wait at once",
+      "cgroup": "自动巡航",
+      "ctitle": "仅软驻车: 挂D挡后等待(20秒)",
+      "cdescr": "开启仅使用软驻车时，从R/P/N挂入D挡后不保持停车的时间。\n时间过短时泊车过程中也可能保持停车\n按RES/+或SET/−立即结束等待",
+      "min": 0,
+      "max": 60,
+      "default": 20,
       "unit": 1
     },
     {

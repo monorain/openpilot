@@ -175,6 +175,7 @@ class VCruiseCarrot:
   _cruise_speed_unit_long = 10
   soft_hold_only = False  # SoftHoldOnly: hold a stop made with the brake although AutoCruiseControl is off
   _soft_hold_engaged = False
+  soft_hold_gear_delay = 20  # SoftHoldGearDelay: seconds without a soft hold after shifting to D, with SoftHoldOnly
   _road_ramp_target = None  # set speed a road limit ramp is heading to, None = no ramp
   _road_ramp_kph = 0.
   _road_ramp_out = 0.
@@ -314,6 +315,7 @@ class VCruiseCarrot:
       self.autoCruiseControl = self.params.get_int("AutoCruiseControl")  # mode index, independent of speed units
       self.soft_hold_on_cancel = self.params.get_bool("SoftHoldOnCancel")
       self.soft_hold_only = self.params.get_bool("SoftHoldOnly") and self.autoCruiseControl == 0
+      self.soft_hold_gear_delay = min(60, max(0, self.params.get_int("SoftHoldGearDelay")))
       self.autoGasTokSpeed = self.params.get_int("AutoGasTokSpeed") * unit_factor
       self.autoGasCancelSpeed = self.params.get_int("AutoGasCancelSpeed") * unit_factor
       self.autoGasSyncSpeed = self.params.get_int("AutoGasSyncSpeed")
@@ -388,7 +390,7 @@ class VCruiseCarrot:
     params_end, params_cpu_end = time.monotonic_ns(), time.thread_time_ns()
     self.frame += 1
     if CS.gearShifter != GearShifter.drive:
-      self.autoCruiseControl_cancel_timer = 20 * 100  # 20 sec
+      self.autoCruiseControl_cancel_timer = (self.soft_hold_gear_delay if self.soft_hold_only else 20) * 100  # sec
     else:
       self.autoCruiseControl_cancel_timer = max(0, self.autoCruiseControl_cancel_timer - 1)
 

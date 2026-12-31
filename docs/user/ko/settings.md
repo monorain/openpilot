@@ -148,13 +148,13 @@ Carrot Web 설정 화면에서는 다음 기능을 사용할 수 있습니다.
 주행 제어는 주행 동작에 영향을 줄 수 있는 상위 131개(상세·검색 전용 포함 143개) 항목입니다. 한 번에 여러 값을 변경하지 마세요.
 
 <a id="start-auto"></a>
-### 시작·오토 — 11개; Tesla — 6개
+### 시작·오토 — 12개; Tesla — 6개
 
 | 세부 구역 | 파라미터 | 용도 |
 |---|---|---|
 | 시작 동작 | `AlwaysLateral`, `AutoEngage`, `DisableMinSteerSpeed` | 상시 조향, 주행 시작 시 자동 활성화, 저속 조향 제한 |
 | 주행 제어 > Tesla 전용 > Tesla 기능 | `TeslaAutoTurnSignals`, `TeslaCanTrafficStop`, `TeslaManualLaneSignals`, `TeslaModelDesireSignals`, `TeslaModelPathSignals`, `TeslaAutoSpeedLimit` | 여섯 독립 스위치, 기본 꺼짐, 변경 후 전체 재시작 |
-| 오토크루즈 | `AutoCruiseControl`, `SoftHoldOnly`, `SoftHoldOnCancel`, `AutoGasTokSpeed`, `AutoGasCancelSpeed`, `AutoGasSyncSpeed`, `CruiseOnDist` | 크루즈 자동 활성화와 가속 페달 입력 시 동작 |
+| 오토크루즈 | `AutoCruiseControl`, `SoftHoldOnly`, `SoftHoldGearDelay`, `SoftHoldOnCancel`, `AutoGasTokSpeed`, `AutoGasCancelSpeed`, `AutoGasSyncSpeed`, `CruiseOnDist` | 크루즈 자동 활성화와 가속 페달 입력 시 동작 |
 
 - `AlwaysLateral`: 크루즈가 켜져 있지 않아도 조향 제어를 허용합니다. Tesla 화면의 세 손가락 접촉으로 실험 모드 대신 이 설정을 즉시 전환합니다. 끄더라도 활성 주행 제어의 조향까지 해제하지는 않습니다. 지원 Tesla 차량에서는 전진 기어의 실제 정차 상태에서도 조향할 수 있으며, 최소 조향 속도 이하로 이동할 때의 제한은 유지됩니다. [Tesla 제어 진입](tesla.md#engagement-and-standstill)을 참고하세요.
 - 지속적인 CAN 제어기 오류 또는 반복되는 캐스퍼 전방 안전 시스템 오류가 확인되면 경고와 함께 상시 조향도 해제되며, 오류가 해소되기 전에는 다시 켤 수 없습니다.
@@ -169,6 +169,9 @@ Carrot Web 설정 화면에서는 다음 기능을 사용할 수 있습니다.
   - RES/+: 정차 유지를 풀고 크루즈로 이어 갑니다. SET/−: 정차 유지와 크루즈를 끄므로 차가 움직일 수 있습니다.
   - 브레이크를 다시 밟으면 풀리며, 0.6초 이상 밟고 있으면 다시 준비됩니다.
   - 핸들이 70도 이상 꺾였거나 문·기어 등으로 크루즈를 켤 수 없으면 유지하지 않습니다. 발을 뗀 뒤 `SoftHold` 표시를 확인하고, 자리를 비울 때는 P단과 주차 브레이크를 사용하세요.
+- `SoftHoldGearDelay`: 기본 20초(0~60초). `SoftHoldOnly`를 켰을 때 R·P·N에서 D로 바꾼 뒤 정차를 유지하지 않는 시간입니다. 시동을 걸고 P에서 D로 바꾼 직후에도 적용됩니다. 브레이크를 계속 밟고 있으면 이 시간이 지난 뒤 약 0.6초 후에 준비됩니다.
+  - 짧게 하면 출발 직후 첫 정차에서도 쓸 수 있지만, 주차하며 앞뒤로 움직일 때도 정차가 유지될 수 있습니다.
+  - RES/+ 또는 SET/−를 누르면 대기가 바로 끝납니다. `AutoCruiseControl`을 켠 경우의 대기 시간은 항상 20초입니다.
 - `TeslaAutoSpeedLimit`: 기본 꺼짐, 전체 재시작 필요. 켜면 추가 차량 CAN·alpha 종제어 조건에서 차량 DAS 제한속도에 맞춰 자동 휠 조절을 허용합니다. 끄면 자동 송신만 중지하며 수동 휠은 유지합니다. 기존 자동 활성화도 이제 직접 켜야 합니다. 내비·Carrot 속도 제어 중에도 설정속도를 조절하며 실제 주행 목표에는 기존 내비 감속 제한을 유지합니다. [자동 설정속도 안내](tesla.md#automatic-cruise-speed)를 참고하세요.
 - `DisableMinSteerSpeed`: SMDPS 장착 차량의 저속 조향 제한과 관련된 차량별 설정입니다.
 

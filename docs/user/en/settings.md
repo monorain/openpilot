@@ -148,13 +148,13 @@ With **ATC Settings Source** off, stock navigation follows General ATC values; w
 These 131 top-level settings (143 including detail and search-only entries) can affect driving behavior. Change one item at a time.
 
 <a id="start-auto"></a>
-### Startup and auto — 11 settings; Tesla — 6 settings
+### Startup and auto — 12 settings; Tesla — 6 settings
 
 | Section | Parameters | Purpose |
 |---|---|---|
 | Startup | `AlwaysLateral`, `AutoEngage`, `DisableMinSteerSpeed` | Always-on lateral control, automatic engagement, and low-speed steering limits |
 | Driving > Tesla > Tesla Features | `TeslaAutoTurnSignals`, `TeslaCanTrafficStop`, `TeslaManualLaneSignals`, `TeslaModelDesireSignals`, `TeslaModelPathSignals`, `TeslaAutoSpeedLimit` | Six independent default-OFF switches; restart required |
-| Auto cruise | `AutoCruiseControl`, `SoftHoldOnly`, `SoftHoldOnCancel`, `AutoGasTokSpeed`, `AutoGasCancelSpeed`, `AutoGasSyncSpeed`, `CruiseOnDist` | Automatic cruise activation and accelerator-pedal behavior |
+| Auto cruise | `AutoCruiseControl`, `SoftHoldOnly`, `SoftHoldGearDelay`, `SoftHoldOnCancel`, `AutoGasTokSpeed`, `AutoGasCancelSpeed`, `AutoGasSyncSpeed`, `CruiseOnDist` | Automatic cruise activation and accelerator-pedal behavior |
 
 - `AlwaysLateral` permits lateral control even when cruise is not engaged. Tesla's three-finger screen contact toggles it live instead of Experimental Mode; OFF does not disengage steering under active driving control. On supported Tesla vehicles it can also steer at true standstill in a forward-driving gear; moving below the minimum steering speed remains restricted. See [Tesla engagement](tesla.md#engagement-and-standstill).
 - Confirmed persistent CAN-controller errors or recurring Casper front-safety-system faults trigger an alert and disable always-on steering too; re-engagement is blocked until the fault clears.
@@ -169,6 +169,9 @@ These 131 top-level settings (143 including detail and search-only entries) can 
   - RES/+: ends the hold and continues with cruise. SET/−: ends the hold and turns cruise off, so the car may roll.
   - Pressing the brake again ends the hold; keep it pressed for 0.6 s to prepare it again.
   - No hold when cruise cannot engage, such as with the wheel turned 70 degrees or more, an open door or another gear. Check for `SoftHold` after releasing the brake, and use P and the parking brake before leaving the seat.
+- `SoftHoldGearDelay`: default 20 s (0–60 s). With `SoftHoldOnly` on, the time without a hold after shifting from R, P or N to D, including the first shift from P after starting the car. With the brake kept pressed, the hold is prepared about 0.6 s after this time.
+  - A shorter time also covers the first stop after setting off, but can hold the car while you move back and forth to park.
+  - RES/+ or SET/− ends the wait at once. With `AutoCruiseControl` on, the wait is always 20 s.
 - `TeslaAutoSpeedLimit`: default OFF; full restart required. ON permits automatic speed-wheel adjustment toward the vehicle DAS limit with extension CAN and alpha longitudinal; OFF removes automatic wheel output, not manual scrolling. Previously implicit activation now requires opting in. Adjustment continues during navigation/Carrot speed control; existing navigation slowdown limits still constrain the actual driving target. See [automatic cruise set speed](tesla.md#automatic-cruise-speed).
 - `DisableMinSteerSpeed` is vehicle-specific and relates to low-speed steering restrictions on SMDPS-equipped cars.
 

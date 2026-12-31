@@ -937,5 +937,8 @@ def test_carrot_cruise_mode(params):
 def test_soft_hold_only_is_off_by_default_and_next_to_auto_cruise(settings, params):
   hold = next(p for p in params if p["name"] == "SoftHoldOnly")
   assert (hold["min"], hold["max"], hold["default"], hold["unit"]) == (0, 1, 0, 1)
+  delay = next(p for p in params if p["name"] == "SoftHoldGearDelay")
+  assert (delay["min"], delay["max"], delay["default"], delay["unit"]) == (0, 60, 20, 1)
   assert '{"SoftHoldOnly", {PERSISTENT, BOOL, "0"}}' in PARAMS_KEYS_PATH.read_text(encoding="utf-8")
-  assert '"AutoCruiseControl", "SoftHoldOnly", "SoftHoldOnCancel"' in json.dumps(settings["menu"])
+  assert '{"SoftHoldGearDelay", {PERSISTENT, INT, "20"}}' in PARAMS_KEYS_PATH.read_text(encoding="utf-8")
+  assert '"AutoCruiseControl", "SoftHoldOnly", "SoftHoldGearDelay", "SoftHoldOnCancel"' in json.dumps(settings["menu"])

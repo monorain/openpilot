@@ -222,6 +222,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"AutoCruiseControl", {PERSISTENT, INT, "0"}},
     {"SoftHoldOnCancel", {PERSISTENT, BOOL, "0"}},
     {"SoftHoldOnly", {PERSISTENT, BOOL, "0"}},
+    {"SoftHoldGearDelay", {PERSISTENT, INT, "20"}},
     {"CruiseEcoControl", {PERSISTENT, INT, "2"}},
     {"CarrotCruiseMode", {PERSISTENT, INT, "0"}},
     {"CarrotResearchMode", {PERSISTENT | DONT_LOG, BOOL, "0"}},
