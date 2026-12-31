@@ -32,6 +32,7 @@ CRUISE_LONG_PRESS = 50
 # Keep automatic re-engagement out of parking/full-lock turns. Hyundai EPS
 # fault avoidance begins at 85 degrees, so leave margin below that boundary.
 AUTO_CRUISE_MAX_STEERING_ANGLE = 70.0
+SOFT_HOLD_ENGAGE_FRAMES = 50  # openpilot engages within a few frames of the released brake
 CRUISE_NEAREST_FUNC = {
   ButtonType.accelCruise: math.ceil,
   ButtonType.decelCruise: math.floor,
@@ -172,6 +173,8 @@ class VCruiseCarrot:
   _speed_up_limit = 0
   _live_limit_only = False
   _cruise_speed_unit_long = 10
+  soft_hold_only = False  # SoftHoldOnly: hold a stop made with the brake although AutoCruiseControl is off
+  _soft_hold_engaged = False
   _road_ramp_target = None  # set speed a road limit ramp is heading to, None = no ramp
   _road_ramp_kph = 0.
   _road_ramp_out = 0.
@@ -310,6 +313,7 @@ class VCruiseCarrot:
     if self.frame % 10 == 0:
       self.autoCruiseControl = self.params.get_int("AutoCruiseControl")  # mode index, independent of speed units
       self.soft_hold_on_cancel = self.params.get_bool("SoftHoldOnCancel")
+      self.soft_hold_only = self.params.get_bool("SoftHoldOnly") and self.autoCruiseControl == 0
       self.autoGasTokSpeed = self.params.get_int("AutoGasTokSpeed") * unit_factor
       self.autoGasCancelSpeed = self.params.get_int("AutoGasCancelSpeed") * unit_factor
       self.autoGasSyncSpeed = self.params.get_int("AutoGasSyncSpeed")
@@ -428,6 +432,8 @@ class VCruiseCarrot:
       # owns longitudinal control.
       self._cruise_ready = False
       self._paddle_decel_active = False
+      if self.soft_hold_only and self._soft_hold_active > 0:
+        self._cruise_control(-1, -1, "Cruise off (soft hold, brake hold)", allow_cancel_state=True, manual=True)
       self._soft_hold_active = 0
     if self.lead_entry is not None:
       now = time.monotonic()
@@ -437,6 +443,7 @@ class VCruiseCarrot:
                  and not self.carrot_cruise_active and entry_fresh(sm, 'carControl', now))
       self._preview_accel = self.lead_entry.update(sm, CS, now, allowed)
     self._prepare_brake_gas(CS, CC)
+    self._check_soft_hold_only(CS, CC)
     if CC.enabled:
       self._cruise_ready = False
     previous_lat_enabled = self._lat_enabled
@@ -778,7 +785,9 @@ class VCruiseCarrot:
         self._pause_auto_speed_up = True
 
         if self._soft_hold_active > 0:
-          self._cruise_control(-1, -1, "Cruise off,softhold mode (decelCruise)")
+          self._cruise_control(-1, -1, "Cruise off,softhold mode (decelCruise)", manual=self.soft_hold_only)
+          if self.soft_hold_only:
+            self._soft_hold_active = 0
         elif self._cruise_ready:
           self._paddle_decel_active = True
           pass
@@ -1113,7 +1122,19 @@ class VCruiseCarrot:
 
   def _engage_soft_hold(self):
     self._soft_hold_active = 2
-    self._cruise_control(1, -1, "Cruise on (soft hold)", allow_cancel_state=self.soft_hold_on_cancel)
+    self._cruise_control(1, -1, "Cruise on (soft hold)", allow_cancel_state=self.soft_hold_on_cancel, manual=self.soft_hold_only)
+
+  def _check_soft_hold_only(self, CS, CC):
+    # The hold needs openpilot engaged. When it could not engage after the brake was released, or disengaged since (cancel button, gear,
+    # door, ...), the car is not held for long: end the soft hold as well instead of showing and requesting it any further.
+    if not self.soft_hold_only or self._soft_hold_active == 0 or CS.brakePressed:
+      self._soft_hold_engaged = False
+    elif CC.enabled:
+      self._soft_hold_engaged = True
+    elif self._soft_hold_engaged or self._brake_pressed_count < -SOFT_HOLD_ENGAGE_FRAMES:
+      self._soft_hold_engaged = False
+      self._soft_hold_active = 0
+      self._add_log("Soft hold off (cruise is off)")
 
   def _update_cruise_state(self, CS, CC, v_cruise_kph):
     if not CC.enabled:
@@ -1245,7 +1266,7 @@ class VCruiseCarrot:
   def _prepare_brake_gas(self, CS, CC):
     if CS.gasPressed:
       gas_pressed_start = self._gas_pressed_count <= 0
-      cancel_soft_hold = gas_pressed_start and self._soft_hold_active > 0 and self._cruise_cancel_state
+      cancel_soft_hold = gas_pressed_start and self._soft_hold_active > 0 and (self._cruise_cancel_state or self.soft_hold_only)
       self._paddle_decel_active = False
       self._paddle_resume_kph = 0
       self._gas_pressed_count = max(1, self._gas_pressed_count + 1)
@@ -1256,7 +1277,7 @@ class VCruiseCarrot:
       if cancel_soft_hold:
         self._cruise_ready = False
         self.carrot_cruise_active = False
-        self._cruise_control(-1, -1, "Cruise off (cancel soft hold released)", allow_cancel_state=True)
+        self._cruise_control(-1, -1, "Cruise off (cancel soft hold released)", allow_cancel_state=True, manual=self.soft_hold_only)
       elif gas_pressed_start and self.disengage_on_accelerator:
         self._cruise_ready = False
         self.carrot_cruise_active = False
@@ -1276,7 +1297,7 @@ class VCruiseCarrot:
       if self._brake_pressed_count == 1 and self.enabled_last:
         self._v_cruise_kph_at_brake = self.v_cruise_kph
         self._add_log(f"{self.v_cruise_kph} Cruise speed at brake")
-      soft_hold_available = CS.cruiseState.available and self.autoCruiseControl != 0 and not self.CP.pcmCruise and \
+      soft_hold_available = CS.cruiseState.available and (self.autoCruiseControl != 0 or self.soft_hold_only) and not self.CP.pcmCruise and \
                             self.autoCruiseControl_cancel_timer == 0 and \
                             (not self._cruise_cancel_state or self.soft_hold_on_cancel)
       self._soft_hold_count = self._soft_hold_count + 1 if soft_hold_available and CS.vEgo < 0.1 and CS.gearShifter == GearShifter.drive else 0

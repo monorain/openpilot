@@ -932,3 +932,10 @@ def test_carrot_cruise_mode(params):
   for key in ('descr', 'edescr', 'cdescr'):
     assert [line[:2] for line in item[key].splitlines()[1:5]] == ['0:', '1:', '2:', '3:']
     assert 'Jetson' in item[key] and 'Parallax' in item[key] and 'Carrot' in item[key]
+
+
+def test_soft_hold_only_is_off_by_default_and_next_to_auto_cruise(settings, params):
+  hold = next(p for p in params if p["name"] == "SoftHoldOnly")
+  assert (hold["min"], hold["max"], hold["default"], hold["unit"]) == (0, 1, 0, 1)
+  assert '{"SoftHoldOnly", {PERSISTENT, BOOL, "0"}}' in PARAMS_KEYS_PATH.read_text(encoding="utf-8")
+  assert '"AutoCruiseControl", "SoftHoldOnly", "SoftHoldOnCancel"' in json.dumps(settings["menu"])
