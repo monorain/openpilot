@@ -22,9 +22,12 @@ REASONS = {
 ICONS = {"bump": "bump", "turn": "curve", "atc": "curve", "route": "curve", "curve": "curve", "ramp": "curve",
          "vturn": "curve", "model": "curve", "road": "road", "school": "road", "toll": "road", "gas": "road"}
 
+HOLD = "HOLD"
 ACCEL_SLOWING_ON = -0.5   # m/s^2 commanded
 ACCEL_SLOWING_OFF = -0.2
 LINE_SEEN_ON, LINE_SEEN_OFF = 0.5, 0.3  # lane line probability
+VIEW_STANDARD, VIEW_WIDE, VIEW_FULL = range(3)  # DriveScreenView
+WIDE_ZOOM = 0.55
 MIN_MOVING_SPEED = 0.5    # m/s; the hold at a stop also commands a negative acceleration
 
 
@@ -66,13 +69,25 @@ def distance_text(metres: float, is_metric: bool = True) -> str:
 
 
 def hold_status(car_state, enabled: bool) -> tuple[str, bool] | None:
-  """(text, highlighted) for a stop that is being held, else None."""
+  """(text, lit) for a stop, else None. HOLD is drawn as a lamp: lit while holding, grey while only ready."""
   if car_state.brakeHoldActive:
-    return "오토홀드", True
+    return HOLD, True
   if car_state.softHoldActive:
     # 2 is also seen for a moment before the cruise engages; nothing holds the car until then.
-    return ("소프트홀드", True) if enabled and car_state.softHoldActive >= 2 else ("소프트홀드 준비", False)
+    return HOLD, enabled and car_state.softHoldActive >= 2
   return ("정차 유지", False) if enabled and car_state.standstill else None
+
+
+def view_zoom(view: int, standard: float, width: float, height: float, cx: float, cy: float, horizon_x: float, margin: float) -> float:
+  """Camera zoom for DriveScreenView. cx, cy: half the picture; horizon_x: pixels from its centre to straight ahead."""
+  if view == VIEW_WIDE:
+    zoom = WIDE_ZOOM
+  elif view == VIEW_FULL:
+    # As wide as possible with straight ahead still in the middle of the screen.
+    zoom = (width / 2 + margin) / (cx - min(abs(horizon_x), cx * 0.1))
+  else:
+    return standard
+  return max(zoom, (width / 2 + margin) / cx, (height / 2 + margin) / cy)
 
 
 def follow_lane_line(previous: bool, probability: float) -> bool:

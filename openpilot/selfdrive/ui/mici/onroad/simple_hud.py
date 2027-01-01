@@ -14,7 +14,6 @@ WHITE = rl.Color(255, 255, 255, 255)
 MUTED = rl.Color(185, 192, 199, 255)
 GREEN = rl.Color(61, 220, 132, 255)
 ORANGE = rl.Color(255, 171, 64, 255)
-ON_ORANGE = rl.Color(65, 36, 2, 255)
 GAP_OFF = rl.Color(107, 116, 124, 255)
 
 MARGIN = 12
@@ -22,7 +21,9 @@ LEAD_TOP, LEAD_BOTTOM = 80, 198  # the lead mark stays between the top boxes and
 SPEED_W, SPEED_H = 150, 124
 REASON_W, REASON_H = 200, 62
 HOLD_W, HOLD_H = 172, 42
+LAMP_W, LAMP_H = 78, 34
 CHIP_H = 34
+DOT_R = 8  # confidence dot
 EGPU_BADGE_H = 44
 
 
@@ -78,20 +79,25 @@ class SimpleHud:
     for i in range(4):
       _box(left + i * 9, line_y - 6, 6, 12, WHITE if i < gap else GAP_OFF, 2)
 
-  def draw_chip(self, rect, gear: str, navi: tuple[str, rl.Color] | None) -> float:
-    """Clock and gear, top left. Returns the right edge."""
+  def draw_chip(self, rect, gear: str, navi: tuple[str, rl.Color] | None, dot: bool) -> tuple[float, tuple[float, float] | None]:
+    """Clock and gear, top left. Returns the right edge and, with dot, where the confidence dot goes: next to the gear."""
     gear = f"D{gear}" if gear.isdigit() else gear
     now, show = datetime.now(), ui_state.show_date_time
     clock = "" if show == 0 else now.strftime("%m-%d") if show == 3 else now.strftime("%H:%M")
     parts = [(text, color) for text, color in ((clock, WHITE), (gear, GREEN), navi or ("", WHITE)) if text]
     size, space = 20, 10
     width = sum(measure_text_cached(self._font, text, size).x for text, _ in parts) + space * (len(parts) - 1) + 24
+    if dot:
+      width += 2 * DOT_R + space
     x, y = rect.x + MARGIN, rect.y + MARGIN
     _box(x, y, width, CHIP_H, _dark(200), CHIP_H / 2)
-    left = x + 12
-    for text, color in parts:
+    left, dot_at = x + 12, None
+    for i, (text, color) in enumerate(parts):
       left += self._text(text, left, y + CHIP_H / 2, size, color) + space
-    return x + width
+      if dot and i == (1 if clock else 0):
+        dot_at = (left + DOT_R, y + CHIP_H / 2)
+        left += 2 * DOT_R + space
+    return x + width, dot_at
 
   @staticmethod
   def _icon(kind: str, x: float, y: float) -> None:
@@ -118,7 +124,13 @@ class SimpleHud:
     self._text(drive_screen.reason_text(label), x + 44, y + 20, 17, WHITE, max_width=room)
     self._text(drive_screen.distance_text(distance, ui_state.is_metric), x + 44, y + 43, 15, MUTED, max_width=room)
 
-  def draw_hold(self, rect, top: float, text: str, highlighted: bool) -> None:
+  def draw_hold(self, rect, top: float, text: str, lit: bool) -> None:
+    if text == drive_screen.HOLD:  # like the AUTO HOLD lamp of the car: green while holding, grey while ready
+      x, y, color = rect.x + rect.width - MARGIN - LAMP_W, rect.y + top, GREEN if lit else MUTED
+      _box(x, y, LAMP_W, LAMP_H, _dark(230), 9)
+      rl.draw_rectangle_rounded_lines_ex(rl.Rectangle(x + 3, y + 3, LAMP_W - 6, LAMP_H - 6), 12.0 / (LAMP_H - 6), 8, 2, color)
+      self._text(text, x + LAMP_W / 2, y + LAMP_H / 2, 18, color, "center", LAMP_W - 16)
+      return
     x, y = rect.x + rect.width - MARGIN - HOLD_W, rect.y + top
-    _box(x, y, HOLD_W, HOLD_H, rl.Color(ORANGE.r, ORANGE.g, ORANGE.b, 235) if highlighted else _dark(230), 16)
-    self._text(text, x + HOLD_W / 2, y + HOLD_H / 2, 20, ON_ORANGE if highlighted else WHITE, "center", HOLD_W - 20)
+    _box(x, y, HOLD_W, HOLD_H, _dark(230), 16)
+    self._text(text, x + HOLD_W / 2, y + HOLD_H / 2, 20, WHITE, "center", HOLD_W - 20)

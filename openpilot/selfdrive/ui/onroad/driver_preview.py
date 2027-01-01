@@ -16,6 +16,10 @@ SHADOW = rl.Color(15, 17, 22, 210)
 UNKNOWN = rl.Color(145, 145, 153, 220)
 WARNING = rl.Color(255, 151, 105, 255)
 HANDS = rl.Color(160, 204, 229, 255)
+CHIP = rl.Color(20, 24, 28, 215)
+
+# Simple C4 screen: only the eyes, small, in the lower right corner
+CHIP_RIGHT, CHIP_BOTTOM, CHIP_W, CHIP_H, CHIP_SCALE = 4, 6, 40, 28, 0.34
 
 
 class DriverPreview(Widget):
@@ -25,6 +29,7 @@ class DriverPreview(Widget):
     self.set_enabled(False)  # Display only; touches keep their normal onroad meaning.
     self._font = gui_app.font(FontWeight.BOLD)
     self._closed = False
+    self._parent = rl.Rectangle(0, 0, 0, 0)
     self._reset_expression()
 
   def _reset_expression(self):
@@ -49,6 +54,7 @@ class DriverPreview(Widget):
     if not visible:
       self._reset_expression()
       return False
+    self._parent = parent
     self.render(rl.Rectangle(*preview_rect(parent.x, parent.y, parent.width, parent.height, self.compact)))
     return True
 
@@ -85,9 +91,14 @@ class DriverPreview(Widget):
     self._draw_time = now
 
     color = {'tracking': PEARL, 'warning': WARNING, 'wheel': HANDS}.get(state.kind, UNKNOWN)
+    chip = self.compact and ui_state.drive_screen_style == 1
     label_h, font_size = (16, 11) if self.compact else (32, 21)
-    scale = min(rect.width / 154, (rect.height - label_h - 8) / 90)
-    cx, cy = rect.x + rect.width / 2, rect.y + (rect.height - label_h) * 0.47
+    if chip:
+      scale = CHIP_SCALE
+      cx, cy = self._draw_chip()
+    else:
+      scale = min(rect.width / 154, (rect.height - label_h - 8) / 90)
+      cx, cy = rect.x + rect.width / 2, rect.y + (rect.height - label_h) * 0.47
     if state.kind == 'wheel':
       radius = 24 * scale
       rl.draw_circle_lines(int(cx), int(cy), radius, color)
@@ -105,11 +116,20 @@ class DriverPreview(Widget):
           rl.draw_line_ex(rl.Vector2(ex - 14 * scale, cy - (35 + direction * 3) * scale),
                           rl.Vector2(ex + 14 * scale, cy - (35 - direction * 3) * scale), max(2, 3 * scale), color)
 
+    if chip:
+      return
     label = 'DM EYES?' if state.kind == 'tracking' and not (self._expression.left_known or self._expression.right_known) else state.label
     width = measure_text_cached(self._font, label, font_size).x
     pos = rl.Vector2(rect.x + (rect.width - width) / 2, rect.y + rect.height - label_h)
     rl.draw_text_ex(self._font, label, rl.Vector2(pos.x + 1, pos.y + 1), font_size, 0, SHADOW)
     rl.draw_text_ex(self._font, label, pos, font_size, 0, color)
+
+  def _draw_chip(self) -> tuple[float, float]:
+    """Draw the box behind the eyes; returns where the eyes go."""
+    x = self._parent.x + self._parent.width - CHIP_RIGHT - CHIP_W
+    y = self._parent.y + self._parent.height - CHIP_BOTTOM - CHIP_H
+    rl.draw_rectangle_rounded(rl.Rectangle(x, y, CHIP_W, CHIP_H), 2.0 * 9 / CHIP_H, 8, CHIP)
+    return x + CHIP_W / 2, y + CHIP_H / 2 + 2
 
   @staticmethod
   def _draw_eye(cx, cy, scale, openness, known, expression, color):

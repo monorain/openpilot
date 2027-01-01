@@ -257,6 +257,7 @@ class HudRenderer(Widget):
 
     self._can_draw_top_icons = True
     self._show_wheel_critical = False
+    self.confidence_dot: tuple[float, float] | None = None  # simple screen: where ConfidenceBall draws
     self._side_labels_until = 0.0  # monotonic s until the side column names show (show_side_labels)
 
     self._font_bold: rl.Font = gui_app.font(FontWeight.BOLD)
@@ -408,13 +409,15 @@ class HudRenderer(Widget):
                                 self._get_cruise_gap(), slowing, hold is not None, self._left_blindspot_color(car_state))
 
     badge = self._draw_egpu_badge(rect)
+    self.confidence_dot = None
     if not self._can_draw_top_icons:
       # A warning covers the top of the screen; only its own red wheel stays.
       if self._show_wheel_critical:
         self._draw_steering_wheel_icon(self._txt_wheel_critical, int(rect.x + 43), int(rect.y + 43))
       return
 
-    right = self._simple_hud.draw_chip(rect, self._get_gear_text(), None if self._traffic_light_info else self._navi_status())
+    right, self.confidence_dot = self._simple_hud.draw_chip(rect, self._get_gear_text(), None if self._traffic_light_info else self._navi_status(),
+                                                            ui_state.status != UIStatus.DISENGAGED)
     self._draw_traffic_light_info(int(right + 10), int(rect.y + 29))
 
     top = MARGIN + EGPU_BADGE_H if badge else MARGIN
@@ -518,6 +521,9 @@ class HudRenderer(Widget):
     first, pitch = rect.y + 72, 30
     font, right = self._font_display, rect.x + rect.width - 2
     lefts = []
+    if ui_state.drive_screen_style == 1:  # the camera reaches under the column here
+      rl.draw_rectangle_rounded(rl.Rectangle(rect.x + rect.width - 78, first - 17, 78, pitch * (len(rows) - 1) + 34),
+                                0.15, 8, rl.Color(16, 20, 26, 190))
     for i, (value, unit, _, kind, rgb) in enumerate(rows):
       side = kind == "limit"  # the BMS limit: smaller and translucent, a side value under the power row
       size = 16 if side else 23

@@ -4,7 +4,7 @@ from openpilot.selfdrive.ui.mici.onroad import SIDE_PANEL_WIDTH
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.widgets import Widget
 from openpilot.common.filter_simple import FirstOrderFilter
-from openpilot.selfdrive.ui.mici.onroad.confidence_ball import draw_circle_gradient
+from openpilot.selfdrive.ui.mici.onroad.confidence_ball import draw_circle_gradient, draw_circle_gradient_on_video
 from openpilot.selfdrive.ui.signal_status import signal_detection_paused, draw_signal_pause, signal_assist_status, draw_signal_assist, signal_display_visible
 
 
@@ -92,5 +92,10 @@ class TrafficLight(Widget):
       top = rl.Color(120, 255, 120, int(255 * alpha))
       bottom = rl.Color(0, 255, 0, int(255 * alpha))
 
-    draw_circle_gradient(center_x, center_y, self._radius, top, bottom)
-    draw_signal_assist(ui_state.sm, center_x, center_y, self._radius)
+    if ui_state.drive_screen_style == 1:
+      radius = self._radius - 4
+      draw_circle_gradient_on_video(center_x, center_y, radius, top, bottom)
+    else:
+      radius = self._radius
+      draw_circle_gradient(center_x, center_y, radius, top, bottom)
+    draw_signal_assist(ui_state.sm, center_x, center_y, radius)

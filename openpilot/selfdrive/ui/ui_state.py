@@ -112,6 +112,7 @@ class UIState:
     self.show_brightness_ratio: float = 1.0
     self.show_model_view: int = 0
     self.drive_screen_style: int = 0  # C4: 0 standard, 1 simple
+    self.drive_screen_view: int = 1  # simple screen: 0 as standard, 1 wide, 2 full width
     self.share_data: bool = False
     self.show_camera_with_cluster: bool = False
     self.usbgpu_present: bool = False
@@ -230,6 +231,7 @@ class UIState:
     self.show_brightness_ratio: float = self.params.get_int("ShowCustomBrightness") / 100.0
     self.show_model_view = self.params.get_int("ShowModelView")
     self.drive_screen_style = self.params.get_int("DriveScreenStyle")
+    self.drive_screen_view = self.params.get_int("DriveScreenView")
     self.share_data = self.params.get_bool("ShareData")
     self.show_camera_with_cluster = self.params.get_int("ShowCameraWithCluster") == 1
     self.usbgpu_present = self.params.get_bool("UsbGpuPresent")

@@ -128,13 +128,13 @@ def preview(monkeypatch, request):
       self.logMonoTime = {'driverMonitoringState': 10_000_000_000, 'driverStateV2': 10_000_000_000}
 
   sm = SM(driverMonitoringState=dm, driverStateV2=model, selfdriveState=NS(enabled=True))
-  ui = NS(sm=sm, started=True, started_frame=1, always_on_dm=False)  # No writable Params API.
+  ui = NS(sm=sm, started=True, started_frame=1, always_on_dm=False, drive_screen_style=0)  # No writable Params API.
   for name, attrs in {
     'msgq.visionipc': {}, 'openpilot.selfdrive.ui.onroad.cameraview': {},  # Camera imports would fail.
     'openpilot.selfdrive.ui.ui_state': {'ui_state': ui},
     'openpilot.system.ui.widgets': {'Widget': Widget},
-    'openpilot.system.ui.lib.application': {'FontWeight': NS(BOLD=1), 'gui_app': NS(font=lambda _: None)},
-    'openpilot.system.ui.lib.text_measure': {'measure_text_cached': lambda font, text, size: NS(x=len(text) * size * 0.6)},
+    'openpilot.system.ui.lib.application': {'FontWeight': NS(BOLD=1, DISPLAY=2), 'gui_app': NS(font=lambda _: None)},
+    'openpilot.system.ui.lib.text_measure': {'measure_text_cached': lambda font, text, size: NS(x=len(text) * size * 0.6, y=size * 1.2)},
   }.items():
     module = ModuleType(name)
     module.__dict__.update(attrs)
@@ -161,6 +161,33 @@ def test_pearl_eyes_are_passive_without_camera_resources_or_box(preview):
   for rect, *_ in rounded:
     assert x <= rect.x < rect.x + rect.width <= x + w
     assert y <= rect.y < rect.y + rect.height <= y + h
+
+
+@pytest.mark.parametrize('change', [
+  lambda p: None,
+  lambda p: setattr(p.model.leftDriverData, 'sunglassesProb', 1.0),
+  lambda p: setattr(p.dm.visionPolicyState, 'isDistracted', True),
+  lambda p: setattr(p.dm.visionPolicyState, 'faceDetected', False),
+  lambda p: setattr(p.dm, 'cameraUnavailable', True),
+  lambda p: setattr(p.dm, 'lockout', True),
+  lambda p: p.sm.valid.update(driverStateV2=False),
+], ids=['face', 'eyes', 'alert', 'no-face', 'hands', 'limit', 'check'])
+def test_simple_c4_screen_shows_only_small_eyes_in_the_corner(preview, change):
+  p = preview
+  change(p)
+  p.ui.drive_screen_style = 1
+  assert p.inset.draw_onroad(p.rect, False)
+  assert bool(p.labels) != p.inset.compact
+  if p.inset.compact:
+    rounded = [args[0] for name, args in p.shapes if name == 'draw_rectangle_rounded']
+    box = rounded[0]
+    assert (box.x, box.y, box.width, box.height) == (492, 206, 40, 28)
+    for shape in rounded[1:]:
+      assert box.x <= shape.x and shape.x + shape.width <= box.x + box.width
+      assert box.y <= shape.y and shape.y + shape.height <= box.y + box.height
+    for name, args in p.shapes:
+      if name == 'draw_line_ex':
+        assert all(box.x <= v.x <= box.x + box.width and box.y + 1 <= v.y <= box.y + box.height for v in args[:2])
 
 
 def test_stalled_model_frame_drops_pose_even_with_fresh_publications(preview):

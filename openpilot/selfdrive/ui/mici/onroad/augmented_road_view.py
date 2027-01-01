@@ -3,6 +3,7 @@ import numpy as np
 import pyray as rl
 from openpilot.cereal import messaging, car, log
 from msgq.visionipc import VisionStreamType
+from openpilot.selfdrive.carrot.drive_screen import view_zoom
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.selfdrive.ui.render_diagnostics import RenderDiagnostics
 from openpilot.selfdrive.ui.overlay_state import OverlayState
@@ -242,12 +243,15 @@ class AugmentedRoadView(CameraView):
       self._update_calibration()
 
     # Create inner content area with border padding
-    self._content_rect = rl.Rectangle(
+    hud_rect = rl.Rectangle(
       self.rect.x,
       self.rect.y,
       self.rect.width - SIDE_PANEL_WIDTH,
       self.rect.height,
     )
+    # Simple screen: the camera also fills the side column, everything drawn on top keeps its place
+    full_width = ui_state.started and ui_state.drive_screen_style == 1
+    self._content_rect = rl.Rectangle(self.rect.x, self.rect.y, self.rect.width, self.rect.height) if full_width else hud_rect
 
     # Enable scissor mode to clip all rendering within content rectangle boundaries
     # This creates a rendering viewport that prevents graphics from drawing outside the border
@@ -278,7 +282,11 @@ class AugmentedRoadView(CameraView):
     if not self._suppress_camera_for_cluster:
       # Fade out bottom of overlays for looks
       _t = time.monotonic()
-      rl.draw_texture_ex(self._fade_texture, rl.Vector2(self._content_rect.x, self._content_rect.y), 0.0, 1.0, rl.WHITE)
+      if full_width:
+        rl.draw_texture_pro(self._fade_texture, rl.Rectangle(0, 0, self._fade_texture.width, self._fade_texture.height),
+                            self._content_rect, rl.Vector2(0, 0), 0.0, rl.WHITE)
+      else:
+        rl.draw_texture_ex(self._fade_texture, rl.Vector2(self._content_rect.x, self._content_rect.y), 0.0, 1.0, rl.WHITE)
       extras_ms += (time.monotonic() - _t) * 1000.0
 
     _t = time.monotonic()
@@ -290,12 +298,13 @@ class AugmentedRoadView(CameraView):
                                                alert_to_render.visual_alert == car.CarControl.HUDControl.VisualAlert.steerRequired)
     # TODO: have alert renderer draw offroad mici label below
     _t = time.monotonic()
-    self._hud_renderer.render(self._content_rect)
-    self._vision_renderer.render(self._content_rect)
+    self._hud_renderer.render(hud_rect)
+    self._vision_renderer.render(hud_rect)
     hud_ms = (time.monotonic() - _t) * 1000.0
     if ui_state.started:
       _t = time.monotonic()
-      self._alert_renderer.render(self._content_rect)
+      self._alert_renderer.background_extra = SIDE_PANEL_WIDTH if full_width else 0
+      self._alert_renderer.render(hud_rect)
       alert_ms += (time.monotonic() - _t) * 1000.0
 
     # Draw fake rounded border
@@ -320,7 +329,10 @@ class AugmentedRoadView(CameraView):
     self._side_shown = shown
     self._hud_renderer.draw_obd_tires_side(self.rect)  # side column, under the traffic light / confidence ball
     self._traffic_light.render(self.rect)
-    if not self._traffic_light.is_visible():
+    if full_width:
+      self._confidence_ball.dot = self._hud_renderer.confidence_dot
+      self._confidence_ball.render(self.rect)
+    elif not self._traffic_light.is_visible():
       self._confidence_ball.render(self.rect)
 
     self._bookmark_icon.render(self.rect)
@@ -442,8 +454,11 @@ class AugmentedRoadView(CameraView):
 
     # Calculate max allowed offsets with margins
     margin = 5
-    max_x_offset = cx * zoom - w / 2 - margin
-    max_y_offset = cy * zoom - h / 2 - margin
+    if ui_state.started and ui_state.drive_screen_style == 1 and not is_wide_camera:
+      horizon_x = kep[0] / kep[2] - cx if abs(kep[2]) > 1e-6 else 0.0
+      zoom = view_zoom(ui_state.drive_screen_view, zoom, w, h, cx, cy, horizon_x, margin)
+    max_x_offset = max(0.0, cx * zoom - w / 2 - margin)
+    max_y_offset = max(0.0, cy * zoom - h / 2 - margin)
 
     # Calculate and clamp offsets to prevent out-of-bounds issues
     try:

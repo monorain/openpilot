@@ -42,11 +42,11 @@ def test_hold_status():
   assert ds.hold_status(car(), True) == ("정차 유지", False)
   assert ds.hold_status(car(), False) is None
   assert ds.hold_status(car(standstill=False), True) is None
-  assert ds.hold_status(car(soft=2), True) == ("소프트홀드", True)
+  assert ds.hold_status(car(soft=2), True) == (ds.HOLD, True)
   # not holding yet
-  assert ds.hold_status(car(soft=1), False) == ("소프트홀드 준비", False)
-  assert ds.hold_status(car(soft=2), False) == ("소프트홀드 준비", False)
-  assert ds.hold_status(car(soft=2, brake=True), True) == ("오토홀드", True)
+  assert ds.hold_status(car(soft=1), False) == (ds.HOLD, False)
+  assert ds.hold_status(car(soft=2), False) == (ds.HOLD, False)
+  assert ds.hold_status(car(soft=2, brake=True), True) == (ds.HOLD, True)
 
 
 def test_path_colour_does_not_flicker_and_ignores_the_stop_hold():
@@ -62,3 +62,19 @@ def test_blindspot_band_keeps_its_line_through_a_weak_moment():
   assert ds.follow_lane_line(False, 0.6)
   assert ds.follow_lane_line(True, 0.4)
   assert not ds.follow_lane_line(True, 0.2)
+
+
+def test_camera_range_keeps_the_picture_over_the_whole_screen():
+  for view in (ds.VIEW_WIDE, ds.VIEW_FULL):
+    for w, h, cx, cy in ((536, 240, 672, 380), (536, 240, 964, 604)):
+      for horizon in (-300, -13, 0, 13, 300):
+        zoom = ds.view_zoom(view, 0.8, w, h, cx, cy, horizon, 5)
+        assert zoom * cx >= w / 2 + 5 - 1e-6 and zoom * cy >= h / 2 + 5 - 1e-6
+  assert ds.view_zoom(ds.VIEW_STANDARD, 0.83, 536, 240, 672, 380, 13, 5) == 0.83
+  assert ds.view_zoom(ds.VIEW_WIDE, 0.83, 536, 240, 672, 380, 13, 5) == 0.55
+
+
+def test_full_range_keeps_straight_ahead_in_the_middle():
+  zoom = ds.view_zoom(ds.VIEW_FULL, 0.83, 536, 240, 672, 380, 13, 5)
+  assert 672 * zoom - 268 - 5 >= 13 * zoom - 1e-6
+  assert 536 / zoom / 1344 > 0.95

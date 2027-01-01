@@ -22,7 +22,7 @@ def screen():
   cls.bases = [ast.Name(id="CameraBase", ctx=ast.Load())]
   cls.body = [node for node in cls.body if isinstance(node, ast.FunctionDef)
               and node.name in ("_road_view_mode", "_render", "set_cluster_hud_connected")]
-  state = SimpleNamespace(started=True, show_model_view=0, show_brightness_ratio=1.0, started_time=100.0, sm={})
+  state = SimpleNamespace(started=True, show_model_view=0, drive_screen_style=0, show_brightness_ratio=1.0, started_time=100.0, sm={})
   rl = Mock()
   rl.Rectangle.side_effect = lambda x, y, width, height: SimpleNamespace(x=x, y=y, width=width, height=height)
   namespace = {
@@ -61,6 +61,42 @@ def test_mode_applies_at_onroad_start_at_every_brightness(screen, mode, ratio, b
   state.show_brightness_ratio = ratio
   state.sm = {"deviceState": SimpleNamespace(screenBrightnessPercent=brightness)}
   assert view._road_view_mode() == mode
+
+
+def test_simple_screen_draws_the_camera_under_the_side_column_only(screen):
+  view, state, rl = screen
+  view._fade_texture = SimpleNamespace(width=460, height=960)
+  for style, camera_width in ((0, 460), (1, 540)):
+    state.drive_screen_style = style
+    view._render(None)
+    assert view.camera.call_args.args[0].width == camera_width
+    assert view._model_renderer.render.call_args.args[0].width == camera_width
+    assert view._hud_renderer.render.call_args.args[0].width == 460
+    assert view._alert_renderer.render.call_args.args[0].width == 460
+    assert view._alert_renderer.background_extra == (80 if style else 0)
+  assert rl.draw_texture_ex.call_count == rl.draw_texture_pro.call_count == 1
+
+
+@pytest.mark.parametrize("light", (False, True))
+def test_simple_screen_shows_the_confidence_beside_the_gear(screen, light):
+  view, state, _ = screen
+  view._fade_texture = SimpleNamespace(width=460, height=960)
+  view._traffic_light.is_visible.return_value = light
+  view._hud_renderer.confidence_dot = (150, 29)
+  view._render(None)
+  assert view._confidence_ball.render.called != light  # standard: one place for both
+  state.drive_screen_style = 1
+  view._confidence_ball.render.reset_mock()
+  view._render(None)
+  view._confidence_ball.render.assert_called_once()
+  assert view._confidence_ball.dot == (150, 29)
+
+
+def test_simple_screen_keeps_the_standard_layout_offroad(screen):
+  view, state, _ = screen
+  state.started, state.drive_screen_style = False, 1
+  view._render(None)
+  assert view.camera.call_args.args[0].width == 460
 
 
 def test_live_mode_changes_do_not_need_brightness_telemetry(screen):

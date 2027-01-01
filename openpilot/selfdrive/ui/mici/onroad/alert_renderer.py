@@ -129,6 +129,7 @@ class AlertRenderer(Widget):
     self._turn_signal_timer = 0.0
     self._turn_signal_alpha_filter = FirstOrderFilter(0.0, 0.3, 1 / gui_app.target_fps)
     self._last_icon_side: IconSide | None = None
+    self.background_extra = 0  # px the background reaches past the text area on the right
 
     self._load_icons()
 
@@ -312,8 +313,9 @@ class AlertRenderer(Widget):
       bg_height = int(self._rect.height)
 
     solid_height = round(bg_height * 0.2)
-    rl.draw_rectangle(int(self._rect.x), int(self._rect.y), int(self._rect.width), solid_height, color)
-    rl.draw_rectangle_gradient_v(int(self._rect.x), int(self._rect.y + solid_height), int(self._rect.width),
+    bg_width = int(self._rect.width) + self.background_extra
+    rl.draw_rectangle(int(self._rect.x), int(self._rect.y), bg_width, solid_height, color)
+    rl.draw_rectangle_gradient_v(int(self._rect.x), int(self._rect.y + solid_height), bg_width,
                                  int(bg_height - solid_height),
                                  color, translucent_color)
 

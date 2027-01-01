@@ -173,6 +173,7 @@ def test_usb_ring_is_visible_even_without_native_lamp(display):
 
 def test_c4_helper_survives_native_green_fade_but_not_stale_plan(display):
   module, rl, ui = display
+  ui.drive_screen_style = 0
   ui.sm['longitudinalPlan'] = NS(signalDetectionSuspended=False, signalObservationColor=0, signalAssistAction=1)
   ns = methods(ROOT/'mici/onroad/traffic_light.py', {'is_visible', '_render'},
                dict(ui_state=ui, rl=rl, SIDE_PANEL_WIDTH=80, signal_assist_status=module.signal_assist_status,
@@ -185,6 +186,21 @@ def test_c4_helper_survives_native_green_fade_but_not_stale_plan(display):
   assert rl.draw_circle_lines.call_count == 3
   ui.sm.valid = {'longitudinalPlan': False}
   assert not ns['is_visible'](renderer)
+
+
+@pytest.mark.parametrize('style', (0, 1))
+def test_c4_lamp_has_no_black_square_over_the_simple_screen(display, style):
+  module, rl, ui = display
+  ui.drive_screen_style = style
+  ui.sm['longitudinalPlan'] = NS(signalDetectionSuspended=False, signalObservationColor=1, signalAssistAction=0)
+  square, plain = Mock(), Mock()
+  ns = methods(ROOT/'mici/onroad/traffic_light.py', {'_render'},
+               dict(ui_state=ui, rl=rl, SIDE_PANEL_WIDTH=80, signal_display_visible=module.signal_display_visible,
+                    draw_signal_assist=Mock(), draw_signal_pause=Mock(),
+                    draw_circle_gradient=square, draw_circle_gradient_on_video=plain))
+  ns['_render'](NS(_current_state=1, _alpha_filter=NS(x=1.), _radius=24, rect=NS(x=0,y=0,width=540,height=960)), None)
+  assert (square.call_count, plain.call_count) == ((0, 1) if style else (1, 0))
+  assert (plain if style else square).call_args.args[:3] == (516, 24, 20 if style else 24)
 
 
 def test_display_survives_inactive_control_and_unknown_stays_visible(display):

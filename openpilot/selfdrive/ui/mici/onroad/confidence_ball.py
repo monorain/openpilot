@@ -21,10 +21,24 @@ def draw_circle_gradient(center_x: float, center_y: float, radius: int,
                20, rl.BLACK)
 
 
+def draw_circle_gradient_on_video(center_x: float, center_y: float, radius: int,
+                                  top: rl.Color, bottom: rl.Color, rim: int = 4) -> None:
+  """The same circle without the black square around it: a thin dark rim instead, then one line per pixel row."""
+  if rim:
+    rl.draw_circle(int(center_x), int(center_y), radius + rim, rl.Color(16, 20, 26, 215 * top.a // 255))
+  for row in range(radius * 2):
+    offset = row + 0.5 - radius
+    half = math.sqrt(radius * radius - offset * offset)
+    t = (row + 0.5) / (radius * 2)
+    color = rl.Color(*(int(a + (b - a) * t) for a, b in ((top.r, bottom.r), (top.g, bottom.g), (top.b, bottom.b), (top.a, bottom.a))))
+    rl.draw_rectangle_rec(rl.Rectangle(int(center_x) - half, int(center_y) - radius + row, half * 2, 1), color)
+
+
 class ConfidenceBall(Widget):
   def __init__(self, demo: bool = False):
     super().__init__()
     self._demo = demo
+    self.dot: tuple[float, float] | None = None  # simple screen: a small dot here instead of the sliding ball
     self._confidence_filter = FirstOrderFilter(-0.5, 0.5, 1 / gui_app.target_fps)
 
   def update_filter(self, value: float):
@@ -49,6 +63,7 @@ class ConfidenceBall(Widget):
       self.rect.height,
     )
 
+    simple = not self._demo and ui_state.drive_screen_style == 1
     status_dot_radius = 24
     dot_height = (1 - self._confidence_filter.x) * (content_rect.height - 2 * status_dot_radius) + status_dot_radius
     dot_height = self._rect.y + dot_height
@@ -73,6 +88,10 @@ class ConfidenceBall(Widget):
       top_dot_color = rl.Color(50, 50, 50, 255)
       bottom_dot_color = rl.Color(13, 13, 13, 255)
 
+    if simple:
+      if self.dot is not None:
+        draw_circle_gradient_on_video(*self.dot, 8, top_dot_color, bottom_dot_color, rim=0)
+      return
     draw_circle_gradient(content_rect.x + content_rect.width - status_dot_radius,
                          dot_height, status_dot_radius,
                          top_dot_color, bottom_dot_color)

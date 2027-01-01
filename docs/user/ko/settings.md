@@ -410,7 +410,7 @@ Jetson HUD에는 `jetSON` 아래에 Jetson 내부 센서의 최고 온도가 표
 |---|---|---|
 | 정보 표시 | `ShowDebugUI`, `ShowTpms`, `ShowDateTime`, `ShowPathEnd`, `ShowDeviceState`, `ShowLaneInfo`, `ShowRadarInfo`, `ShowRouteInfo`, `ShowPlotMode` | 주행 화면의 디버그, 타이어, 시간, 차선, 레이더와 경로 정보 |
 | 경로 표시 | `ShowPathMode`, `ShowPathColor`, `ShowPathColorCruiseOff`, `ShowPathModeLane`, `ShowPathColorLane` | 레인리스·레인모드·크루즈 OFF 상태의 경로 모양과 색상 |
-| 밝기·주행화면 | `ShowCustomBrightness`, `ShowModelView`, `DriveScreenStyle`, `ShowCameraWithCluster` | 주행 중 밝기, 카메라·모델 표시 조합과 외부 HUD 연결 중 본체 카메라 표시 |
+| 밝기·주행화면 | `ShowCustomBrightness`, `ShowModelView`, `DriveScreenStyle`, `DriveScreenView`, `ShowCameraWithCluster` | 주행 중 밝기, 카메라·모델 표시 조합과 외부 HUD 연결 중 본체 카메라 표시 |
 | 외부 HUD·기본 | `ClusterHud`, `ClusterHudBrightness`, `ClusterHudOrientation`, `ClusterHudMirror`, `ClusterHudTheme`, `ClusterNaviMapTheme`, `ClusterNaviMapType`, `ClusterNaviMapFps` | TURZX 외부 HUD, 밝기, 화면 회전, 미러링과 지도 테마 |
 | 외부 HUD·화면·카메라 | `ClusterHudEncoder`, `ClusterHudScreenMode`, `ClusterHudPanelLayout`, `ClusterHudCameraViewMode` | 인코더와 화면·카메라·좌우 패널 구성 |
 | 외부 HUD·레이더 표시 | `ClusterHudRadarInfo`, `ClusterHudRadarDisplay`, `ClusterHudRadarSourceColor` | 외부 HUD의 레이더 정보와 색상 |
@@ -440,16 +440,19 @@ Onroad에서는 본체 UI가 CPU 6번, 외부 HUD가 CPU 7번을 일반 스케�
 
 `ShowModelView`(주행화면 구성)는 C4에서 `0` 카메라 + 차선·경로, `1` 카메라만, `2` 검은 배경에 차선·경로만, `3` 둘 다 숨김을 선택합니다. 차선·경로 그림에는 앞차 표시도 포함됩니다. 자동 밝기와 100%를 포함한 모든 밝기 설정에서 적용되며, 주행 시작 후 별도의 대기 시간은 없습니다. 주행 중 변경하면 재부팅 없이 약 5초 안에 반영됩니다. 속도·경고·운전자 상태는 계속 표시되고, 카메라 촬영·주행 판단·차량 제어는 바뀌지 않습니다. C3/C3X에는 적용되지 않습니다. 외부 HUD 연결 중 `ShowCameraWithCluster=0`이면 이 선택과 관계없이 본체의 카메라와 차선·경로를 모두 숨깁니다.
 
-`DriveScreenStyle`(주행화면 모양)은 C4에서 `0` 기본 화면, `1` 간단 화면을 선택합니다. 간단 화면은 왼쪽 아래에 속도·설정 속도·차간 단계, 왼쪽 위에 시각·기어·내비 연결, 오른쪽 위에 감속 이유를 표시합니다.
+`DriveScreenStyle`(주행화면 모양)은 C4에서 `0` 기본 화면, `1` 간단 화면을 선택합니다. 간단 화면은 왼쪽 아래에 속도·설정 속도·차간 단계, 왼쪽 위에 시각·기어·자신감 점·내비 연결, 오른쪽 위에 감속 이유를 표시합니다.
 
 - **감속 이유:** 과속카메라, 과속방지턱, 커브처럼 한글로 표시하고, 거리를 알 수 있으면 남은 거리도 표시합니다. 거리를 알 수 없으면 `감속 중`으로 표시합니다.
-- **정차:** 크루즈로 멈춰 있으면 `정차 유지`, 소프트홀드가 잡고 있으면 `소프트홀드`로 표시합니다.
+- **정차:** 크루즈로 멈춰 있으면 `정차 유지`, 소프트홀드는 오른쪽 위의 작은 `HOLD` 표시등으로 나타냅니다. 초록색은 정차를 잡고 있는 상태, 회색은 준비만 된 상태입니다.
 - **경로 색:** 평소 초록색이고, 제동 명령이 나가면 주황색으로 바뀝니다. 실험 모드에서는 기존 색을 사용합니다.
 - **후측방 경고:** 노란 빗금을 인식한 차선 바로 바깥의 도로 바닥에 그립니다. 차선 인식이 약하면 기본 화면처럼 예상 경로를 기준으로 그립니다. 왼쪽 경고일 때는 속도 상자 테두리도 같은 색으로 표시합니다.
 - **앞차:** 흰색 모서리와 거리로 표시합니다. 레이더·카메라 구분 색은 표시하지 않습니다.
+- **자신감:** 오른쪽에서 오르내리는 원 대신 기어 옆에 작은 점으로 표시합니다. 색은 초록·주황·빨강이며, 가속 페달을 밟는 등 직접 조작하면 흰색·회색입니다. 크루즈가 꺼지면 표시하지 않습니다.
+- **운전자 상태:** 오른쪽 아래 끝에 글자 없이 눈 그림만 작게 표시합니다. 눈 그림은 정상, 회색 줄은 눈이나 얼굴을 못 읽는 상태, 주황색은 전방 주시 필요 또는 사용 제한, 핸들 그림은 핸들 조작으로 확인하는 상태입니다. 판단 기준은 기본 화면의 `DM` 표시와 같습니다.
+- **영상 범위:** 영상을 화면 오른쪽 끝까지 표시하고 신호등은 영상 위에 그립니다. `DriveScreenView`로 `0` 기본 배율, `1` 넓게(기본값), `2` 가로 전체를 고릅니다. 넓을수록 옆 차로가 더 보이고 앞차는 작게 보입니다. 녹화와 주행 판단에 쓰는 영상은 바뀌지 않습니다.
 - **표시하지 않는 항목:** 핸들 아이콘, 주행 모드 이름, 날짜(`ShowDateTime=1`), `ShowDebugUI` 정보, 차량 내비의 커브·분기 예고 숫자.
 
-경고, 후측방 경고가 켜지는 조건과 색, 오른쪽 원은 그대로이며 차량 제어는 바뀌지 않습니다. 주행 중 변경하면 재부팅 없이 약 5초 안에 반영됩니다. C3/C3X에는 적용되지 않습니다.
+경고, 후측방 경고가 켜지는 조건과 색, 자신감 색의 기준은 그대로이며 차량 제어는 바뀌지 않습니다. 주행 중 변경하면 재부팅 없이 약 5초 안에 반영됩니다. C3/C3X에는 적용되지 않습니다.
 
 `ClusterHudBrightness=0`은 카메라 노출값을 따르는 자동 밝기이고, `1~100`은 고정 밝기입니다. `ClusterHudOrientation`은 `0`(0도)과 `2`(180도)만 지원하며 `1`, `3`은 무시합니다. 실행 중인 TURZX 프로세스는 두 저장값을 100ms마다 확인합니다. 밝기는 실행 중 적용되고, 관리형 H.264의 회전값이 바뀌면 HUD가 자동 재시작되어 캡처와 동일한 스트림 설정 절차로 적용됩니다.
 

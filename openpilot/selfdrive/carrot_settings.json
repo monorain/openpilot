@@ -671,6 +671,7 @@
             "ShowCustomBrightness",
             "ShowModelView",
             "DriveScreenStyle",
+            "DriveScreenView",
             "ShowCameraWithCluster"
           ]
         },
@@ -5123,6 +5124,40 @@
         "zh": [
           "0 标准",
           "1 简洁"
+        ]
+      }
+    },
+    {
+      "group": "화면",
+      "name": "DriveScreenView",
+      "title": "간단 화면 영상 범위(C4)",
+      "descr": "주행화면 모양이 1 간단일 때만 적용됨. 넓을수록 옆 차로가 더 보이고 앞차는 작게 보임.\n녹화와 차량 제어는 바뀌지 않음.",
+      "egroup": "DISPLAY",
+      "etitle": "Simple Screen Camera Range(C4)",
+      "edescr": "Only with Driving Screen Style 1. Wider shows more of the next lanes and a smaller lead car.\nRecording and vehicle control do not change.",
+      "cgroup": "显示",
+      "ctitle": "简洁画面影像范围(C4)",
+      "cdescr": "仅在行车画面样式为 1 时生效。范围越宽，旁边车道越多，前车越小。\n录像和车辆控制不变。",
+      "min": 0,
+      "max": 2,
+      "default": 1,
+      "unit": 1,
+      "control": "select",
+      "options": {
+        "ko": [
+          "0 기본 배율",
+          "1 넓게",
+          "2 가로 전체"
+        ],
+        "en": [
+          "0 Standard zoom",
+          "1 Wide",
+          "2 Full width"
+        ],
+        "zh": [
+          "0 标准倍率",
+          "1 较宽",
+          "2 全宽"
         ]
       }
     },
