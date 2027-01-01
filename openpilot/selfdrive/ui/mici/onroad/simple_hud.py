@@ -55,7 +55,7 @@ class SimpleHud:
     return rect.x + MARGIN + SPEED_W * 0.47, rect.y + rect.height - MARGIN - 24, 26
 
   def draw_speed(self, rect, speed: str, set_speed: str | None, gap: int, slowing: bool, holding: bool,
-                 warning: rl.Color | None = None) -> None:
+                 warning: 'rl.Color | None' = None) -> None:
     x, y = rect.x + MARGIN, rect.y + rect.height - MARGIN - SPEED_H
     _box(x, y, SPEED_W, SPEED_H, _dark(215), 16)
     if warning is not None:  # the box hides part of the left blind-spot stripes

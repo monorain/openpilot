@@ -429,7 +429,7 @@ class HudRenderer(Widget):
                                    str(int(round(override.speed_kph * to_display))))
 
   @staticmethod
-  def _left_blindspot_color(car_state) -> rl.Color | None:
+  def _left_blindspot_color(car_state) -> 'rl.Color | None':
     sm = ui_state.sm
     if not (car_state.leftBlindspot and sm.valid['carState'] and sm.alive['carState']):
       return None
