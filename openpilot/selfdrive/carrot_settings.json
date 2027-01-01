@@ -670,6 +670,7 @@
           "params": [
             "ShowCustomBrightness",
             "ShowModelView",
+            "DriveScreenStyle",
             "ShowCameraWithCluster"
           ]
         },
@@ -5091,6 +5092,37 @@
           "1 仅摄像头",
           "2 仅车道线/路径",
           "3 隐藏两者"
+        ]
+      }
+    },
+    {
+      "group": "화면",
+      "name": "DriveScreenStyle",
+      "title": "주행화면 모양(C4)",
+      "descr": "간단: 속도는 왼쪽 아래, 감속 이유는 오른쪽 위에 한글로 표시함.\n경고 화면과 차량 제어는 바뀌지 않음.",
+      "egroup": "DISPLAY",
+      "etitle": "Driving Screen Style(C4)",
+      "edescr": "Simple: speed at the lower left, the slowdown reason at the upper right in Korean.\nAlerts and vehicle control do not change.",
+      "cgroup": "显示",
+      "ctitle": "行车画面样式(C4)",
+      "cdescr": "简洁：左下显示车速，右上以韩文显示减速原因。\n警告画面和车辆控制不变。",
+      "min": 0,
+      "max": 1,
+      "default": 0,
+      "unit": 1,
+      "control": "select",
+      "options": {
+        "ko": [
+          "0 기본",
+          "1 간단"
+        ],
+        "en": [
+          "0 Standard",
+          "1 Simple"
+        ],
+        "zh": [
+          "0 标准",
+          "1 简洁"
         ]
       }
     },

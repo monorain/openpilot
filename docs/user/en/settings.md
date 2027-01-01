@@ -420,7 +420,7 @@ With `CarrotVisionEnabled` on, the external HUD and web camera view can be used 
 |---|---|---|
 | Information | `ShowDebugUI`, `ShowTpms`, `ShowDateTime`, `ShowPathEnd`, `ShowDeviceState`, `ShowLaneInfo`, `ShowRadarInfo`, `ShowRouteInfo`, `ShowPlotMode` | Debug, tire, time, lane, radar, and route information |
 | Path | `ShowPathMode`, `ShowPathColor`, `ShowPathColorCruiseOff`, `ShowPathModeLane`, `ShowPathColorLane` | Path shape and color by driving state |
-| Brightness/on-road view | `ShowCustomBrightness`, `ShowModelView`, `ShowCameraWithCluster` | Brightness, camera/model composition, and the on-device camera while the external HUD is connected |
+| Brightness/on-road view | `ShowCustomBrightness`, `ShowModelView`, `DriveScreenStyle`, `ShowCameraWithCluster` | Brightness, camera/model composition, and the on-device camera while the external HUD is connected |
 | External HUD | `ClusterHud`, `ClusterHudBrightness`, `ClusterHudOrientation`, and related `ClusterHud*` settings | Supported TURZX HUD layout, live brightness, screen rotation, camera, radar, and encoder options |
 
 For RAV4 2022 with the ARS display stream, `ShowRadarInfo=3` on the standard device
@@ -447,6 +447,17 @@ An APN label remaining in the `ShowRouteInfo` description refers to route-input 
 `ShowCameraWithCluster=0` keeps the existing default: while the external HUD is connected, the on-device camera is hidden. Set it to `1` to show the on-device camera video.
 
 `ShowModelView` (Driving Screen Layout) selects the C4 view: `0` camera + lanes/path, `1` camera only, `2` lanes/path on a black background, or `3` hide both. Lane/path graphics include lead-vehicle markers. It applies at every brightness setting, including automatic and 100%, with no additional wait after entering driving mode. Changes while driving appear within about five seconds without rebooting. Speed, alerts, and driver status stay visible; camera capture, driving decisions, and vehicle control are unchanged. This setting does not apply to C3/C3X. While an external HUD is connected, `ShowCameraWithCluster=0` hides both the on-device camera and lane/path graphics regardless of this choice.
+
+`DriveScreenStyle` (Driving Screen Style) selects the C4 look: `0` standard or `1` simple. The simple screen shows speed, set speed and following gap at the lower left, clock, gear and navigation link at the upper left, and the slowdown reason at the upper right. Its labels are Korean.
+
+- **Slowdown reason:** the speed camera, bump, curve and so on, with the remaining distance when the source publishes one.
+- **Stops:** separate labels for a stop held by cruise and one held by soft hold.
+- **Path colour:** green, turning orange while braking is commanded. Experimental mode keeps its own colours.
+- **Blind spot:** the stripes lie on the road just outside the detected lane line. While the line is not seen well they follow the predicted path as on the standard screen. A left-side warning also outlines the speed box.
+- **Lead car:** white corners and a distance, without the radar/camera colour.
+- **Not shown:** steering wheel icon, driving mode name, date (`ShowDateTime=1`), `ShowDebugUI` data, and the stock navigation's curve and junction previews.
+
+Alerts, the condition and colours of the blind-spot mark, and the circle on the right stay the same, and vehicle control does not change. Changes while driving appear within about five seconds without rebooting. This setting does not apply to C3/C3X.
 
 `ClusterHudBrightness=0` follows camera exposure automatically; values `1` through `100` select fixed brightness. `ClusterHudOrientation` supports only `0` (0 degrees) and `2` (180 degrees); values `1` and `3` are ignored. The running TURZX process checks both stored settings every 100 ms. Brightness applies live; a managed H.264 orientation change automatically restarts the HUD and applies it through the capture-compatible stream setup.
 

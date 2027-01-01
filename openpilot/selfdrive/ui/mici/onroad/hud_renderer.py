@@ -6,6 +6,7 @@ import pyray as rl
 from dataclasses import dataclass
 from typing import Optional
 from openpilot.common.constants import CV
+from openpilot.selfdrive.carrot.drive_screen import hold_status, reason_distance
 from openpilot.selfdrive.carrot.deceleration_source import (
   deceleration_source_presentation,
   external_navigation_connected,
@@ -14,6 +15,9 @@ from openpilot.selfdrive.carrot.deceleration_source import (
 )
 # from openpilot.selfdrive.ui.mici.onroad.torque_bar import TorqueBar # 아이콘에 토크 적용: 토크바 미사용
 from openpilot.selfdrive.ui.mici.onroad import blend_colors
+from openpilot.selfdrive.ui.mici.onroad.simple_hud import EGPU_BADGE_H, MARGIN, SimpleHud
+from openpilot.selfdrive.ui.mici.onroad.vision_renderer import AMBER, BLUE, LIGHT_RED
+from openpilot.selfdrive.ui.vision_status import blindspot_source_packet, blindspot_sources
 from openpilot.selfdrive.ui.ui_state import ui_state, UIStatus
 from openpilot.system.hardware.usbgpu import usbgpu_badge_state
 from openpilot.system.ui.lib.application import gui_app, FontWeight
@@ -281,6 +285,7 @@ class HudRenderer(Widget):
     self._set_speed_alpha_filter = FirstOrderFilter(0.0, 0.1, 1 / gui_app.target_fps)
 
     self._set_speed_override = SetSpeedOverride()
+    self._simple_hud = SimpleHud()
     self._debug_traffic_light = False
 
     self._cruise_speed_text_last = ""
@@ -376,6 +381,10 @@ class HudRenderer(Widget):
 
     # self._torque_bar.render(rect) # 아이콘에 토크 적용: 토크바 미사용
 
+    if ui_state.drive_screen_style == 1:
+      self._paint_simple(rect)
+      return
+
     # bottom-left panel (speed_bg)
     self._draw_set_speed(rect)
 
@@ -383,14 +392,54 @@ class HudRenderer(Widget):
 
     self._draw_egpu_badge(rect)
 
+  def _paint_simple(self, rect: rl.Rectangle) -> None:
+    sm = ui_state.sm
+    car_state, carrot_man = sm['carState'], sm['carrotMan']
+    to_display = 1.0 if ui_state.is_metric else KM_TO_MILE
+    override = self._set_speed_override.compute(sm, float(self.set_speed))
+    cruise_set = self._engaged and self.is_cruise_set
+    # Colour mode 1 is eco: a target above the set speed, not a slowdown.
+    slowing = cruise_set and override.active and override.speed_color_mode != 1
+    hold = hold_status(car_state, self._engaged)
+    show_set_speed = cruise_set and not (hold is not None and hold[1])  # a soft hold does not drive at the set speed
 
-  def _draw_egpu_badge(self, rect: rl.Rectangle) -> None:
+    self._simple_hud.draw_speed(rect, str(int(round(self.speed))),
+                                str(int(round(self.set_speed * to_display))) if show_set_speed else None,
+                                self._get_cruise_gap(), slowing, hold is not None, self._left_blindspot_color(car_state))
+
+    badge = self._draw_egpu_badge(rect)
+    if not self._can_draw_top_icons:
+      # A warning covers the top of the screen; only its own red wheel stays.
+      if self._show_wheel_critical:
+        self._draw_steering_wheel_icon(self._txt_wheel_critical, int(rect.x + 43), int(rect.y + 43))
+      return
+
+    right = self._simple_hud.draw_chip(rect, self._get_gear_text(), None if self._traffic_light_info else self._navi_status())
+    self._draw_traffic_light_info(int(right + 10), int(rect.y + 29))
+
+    top = MARGIN + EGPU_BADGE_H if badge else MARGIN
+    if hold is not None:
+      self._simple_hud.draw_hold(rect, top, *hold)
+    elif slowing:
+      self._simple_hud.draw_reason(rect, top, override.label,
+                                   reason_distance(carrot_man.desiredSource, carrot_man, car_state),
+                                   str(int(round(override.speed_kph * to_display))))
+
+  @staticmethod
+  def _left_blindspot_color(car_state) -> rl.Color | None:
+    sm = ui_state.sm
+    if not (car_state.leftBlindspot and sm.valid['carState'] and sm.alive['carState']):
+      return None
+    oem, vision = blindspot_sources(car_state, "left", blindspot_source_packet(sm, time.monotonic_ns()))
+    return LIGHT_RED if oem and vision else BLUE if vision else AMBER
+
+  def _draw_egpu_badge(self, rect: rl.Rectangle) -> bool:
     # Keep runtime state visible while the shared USB hub re-enumerates; a
     # transient missing sysfs sample must not hide loading or failure details.
     if not (getattr(ui_state, 'jetlink_badge', None) or getattr(ui_state, 'usbgpu_delivery_badge', None) or
             ui_state.usbgpu_present or ui_state.usbgpu_active or
             ui_state.usbgpu_loading or ui_state.usbgpu_startup_failed):
-      return
+      return False
 
     state = usbgpu_badge_state(ui_state.usbgpu_compiled, ui_state.usbgpu_loading,
                                ui_state.usbgpu_active, ui_state.usbgpu_startup_failed,
@@ -432,6 +481,7 @@ class HudRenderer(Widget):
       0,
       color,
     )
+    return True
 
   def show_side_labels(self) -> bool:
     """Start the OBD_SIDE_LABEL_SEC labels. False when they are already up, so a tap then does its normal job."""
@@ -520,13 +570,16 @@ class HudRenderer(Widget):
     start_y = rect.y + rect.height * 0.45
     target_x = panel_x + self._txt_speed_bg.width * 0.76
     target_y = panel_y + self._txt_speed_bg.height * 0.33
+    target_size = CRUISE_SPEED_ANIMATION_TARGET_SIZE
+    if ui_state.drive_screen_style == 1:
+      target_x, target_y, target_size = self._simple_hud.set_speed_position(rect)
 
     x = int((start_x * interpolation_time + target_x * (CRUISE_SPEED_ANIMATION_MAX - interpolation_time)) /
             CRUISE_SPEED_ANIMATION_MAX)
     y = int((start_y * interpolation_time + target_y * (CRUISE_SPEED_ANIMATION_MAX - interpolation_time)) /
             CRUISE_SPEED_ANIMATION_MAX)
     font_size = int((CRUISE_SPEED_ANIMATION_START_SIZE * interpolation_time +
-                     CRUISE_SPEED_ANIMATION_TARGET_SIZE * (CRUISE_SPEED_ANIMATION_MAX - interpolation_time)) /
+                     target_size * (CRUISE_SPEED_ANIMATION_MAX - interpolation_time)) /
                     CRUISE_SPEED_ANIMATION_MAX)
 
     if animation_time >= CRUISE_SPEED_ANIMATION_MAX:
@@ -1037,29 +1090,11 @@ class HudRenderer(Widget):
     gap_size = measure_text_cached(self._font_semi_bold, gap_text, gap_font)
     draw_text_ui_style(gap_text, gap_center_x, gap_center_y, gap_font, rl.WHITE, font=self._font_display, border_width=1.0, shadow_offset=3.0, align="center", y_offset=0.0)
 
-    # Navigation availability is independent of speed-control state. Vehicle
-    # CAN candidates also change activeCarrot, so it cannot identify an
-    # external navigation connection.
-    sm = ui_state.sm
-    carrot_man = sm['carrotMan']
-    vehicle_navi_available = bool(getattr(carrot_man, "vehicleNaviAvailable", False))
-    try:
-      carrot_navi_connected = bool(
-        sm.alive['carrotNavi']
-        and sm.valid['carrotNavi']
-        and getattr(sm['carrotNavi'], "connected", False)
-      )
-    except Exception:
-      carrot_navi_connected = False
-    external_navi_connected = external_navigation_connected(
-      getattr(carrot_man, "remote", ""), carrot_navi_connected,
-    )
-    navi_status = navigation_status_presentation(vehicle_navi_available, external_navi_connected)
+    navi_status = self._navi_status()
     if navi_status is not None:
-      navi_label, navi_color_mode = navi_status
+      navi_label, navi_color = navi_status
       x = int(panel_x + panel_w * 0.60 - 26)
       y = int(panel_y + panel_h * 0.82)
-      navi_color = rl.Color(199, 125, 255, 230) if navi_color_mode == 3 else rl.Color(244, 172, 54, 230)
       draw_text_ui_style(navi_label, x, y, 26, navi_color, font=self._font_display, border_width=1.0, shadow_offset=8.0, align="left_top", y_offset=0.0)
 
 
@@ -1109,6 +1144,30 @@ class HudRenderer(Widget):
     draw_text_ui_style(line1, lane_x - s1.x, lane_y1, lane_font, lane_color, font=self._font_display, border_width=1.0, shadow_offset=8.0, align="left_top", y_offset=0.0)
     draw_text_ui_style(line2, lane_x - s2.x, lane_y2, lane_font, lane_color, font=self._font_display, border_width=1.0, shadow_offset=8.0, align="left_top", y_offset=0.0)
     """
+
+  def _navi_status(self) -> tuple[str, rl.Color] | None:
+    # Navigation availability is independent of speed-control state. Vehicle
+    # CAN candidates also change activeCarrot, so it cannot identify an
+    # external navigation connection.
+    sm = ui_state.sm
+    carrot_man = sm['carrotMan']
+    vehicle_navi_available = bool(getattr(carrot_man, "vehicleNaviAvailable", False))
+    try:
+      carrot_navi_connected = bool(
+        sm.alive['carrotNavi']
+        and sm.valid['carrotNavi']
+        and getattr(sm['carrotNavi'], "connected", False)
+      )
+    except Exception:
+      carrot_navi_connected = False
+    external_navi_connected = external_navigation_connected(
+      getattr(carrot_man, "remote", ""), carrot_navi_connected,
+    )
+    navi_status = navigation_status_presentation(vehicle_navi_available, external_navi_connected)
+    if navi_status is None:
+      return None
+    navi_label, navi_color_mode = navi_status
+    return navi_label, rl.Color(199, 125, 255, 230) if navi_color_mode == 3 else rl.Color(244, 172, 54, 230)
 
   def _get_driving_mode_text_and_color(self) -> tuple[str, rl.Color]:
     sm = ui_state.sm

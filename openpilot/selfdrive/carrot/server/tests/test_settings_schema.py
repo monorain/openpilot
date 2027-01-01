@@ -760,11 +760,19 @@ def test_cluster_camera_preference_is_in_brightness_and_view(settings, params):
   assert brightness["params"] == [
     "ShowCustomBrightness",
     "ShowModelView",
+    "DriveScreenStyle",
     "ShowCameraWithCluster",
   ]
 
   params_keys = PARAMS_KEYS_PATH.read_text(encoding="utf-8")
   assert '{"ShowCameraWithCluster", {PERSISTENT, INT, "0"}}' in params_keys
+
+
+def test_simple_drive_screen_is_a_choice_and_off_by_default(params):
+  style = {p["name"]: p for p in params}["DriveScreenStyle"]
+  assert (style["min"], style["max"], style["default"], style["control"]) == (0, 1, 0, "select")
+  assert style["options"]["ko"] == ["0 기본", "1 간단"]
+  assert '{"DriveScreenStyle", {PERSISTENT, INT, "0"}}' in PARAMS_KEYS_PATH.read_text(encoding="utf-8")
 
 
 def test_carrot_radar_is_fixed_without_mode_or_sensitivity(settings, params):

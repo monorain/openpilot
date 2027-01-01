@@ -7,12 +7,15 @@ from dataclasses import dataclass, field
 from openpilot.common.params import Params
 from openpilot.common.filter_simple import FirstOrderFilter
 from openpilot.selfdrive.locationd.calibrationd import HEIGHT_INIT
+from openpilot.selfdrive.carrot.drive_screen import follow_lane_line, is_slowing
 from openpilot.selfdrive.ui.ui_state import ui_state, UIStatus
 from openpilot.selfdrive.ui.vision_status import blindspot_source_packet, blindspot_sources
 from openpilot.selfdrive.ui.road_markings import lane_dash_segments, project_blindspot_barrier, blindspot_barrier_quads
 from openpilot.selfdrive.ui.mici.onroad import blend_colors
+from openpilot.selfdrive.ui.mici.onroad.simple_hud import LEAD_BOTTOM, LEAD_TOP, MARGIN, SPEED_W
 from openpilot.system.ui.lib.application import gui_app, FontWeight
 from openpilot.system.ui.lib.text_draw import draw_text_ui_style
+from openpilot.system.ui.lib.text_measure import measure_text_cached
 from openpilot.system.ui.lib.shader_polygon import draw_polygon, Gradient
 from openpilot.system.ui.lib import native_draw, native_geometry
 from openpilot.system.ui.widgets import Widget
@@ -35,6 +38,13 @@ NO_THROTTLE_COLORS = [
   rl.Color(242, 242, 242, 0),   # HSLF(112/360, 0.0, 0.95, 0.0)
 ]
 
+# Simple screen (DriveScreenStyle=1): orange while the car is told to brake.
+SLOWING_COLORS = [
+  rl.Color(255, 171, 64, 128),
+  rl.Color(255, 171, 64, 100),
+  rl.Color(255, 171, 64, 0),
+]
+
 LANE_LINE_COLORS = {
   UIStatus.DISENGAGED: rl.Color(200, 200, 200, 255),
   UIStatus.OVERRIDE: rl.Color(255, 255, 255, 255),
@@ -55,6 +65,7 @@ class LeadVehicle:
   fill_alpha: int = 0
   rect: list[tuple[float, float]] = field(default_factory=list)   # 4 corners (screen space)
   color: Optional[Any] = None
+  d_rel: float = 0.0
 
 @dataclass
 class RadarInfoItem:
@@ -79,6 +90,9 @@ class ModelRenderer(Widget):
     self._experimental_mode = False
     self._blend_filter = FirstOrderFilter(1.0, 0.25, 1 / gui_app.target_fps)
     self._prev_allow_throttle = True
+    self._slowing = False
+    self._blindspot_on_line = {"left": False, "right": False}
+    self._slowing_filter = FirstOrderFilter(0.0, 0.25, 1 / gui_app.target_fps)
     self._lane_line_probs = np.zeros(4, dtype=np.float32)
     self._road_edge_stds = np.zeros(2, dtype=np.float32)
     self._lead_vehicles = [LeadVehicle(), LeadVehicle()]
@@ -293,6 +307,7 @@ class ModelRenderer(Widget):
         self._lead_vehicles[0] = LeadVehicle(
           rect=[(left, top), (right, top), (right, bottom_y), (left, bottom_y)],
           color=c,
+          d_rel=d_rel,
         )
       else:
         self._lead_pt_filt[0] = None
@@ -480,9 +495,26 @@ class ModelRenderer(Widget):
         oem, vision = blindspot_sources(car_state, side, source_packet)
         color = rl.Color(255, 128, 128, 190) if oem and vision else \
                 rl.Color(64, 156, 255, 165) if vision else rl.Color(255, 215, 0, 150)
-        polygon = project_blindspot_barrier(self._path.raw_points[:max_idx + 1], shift, self._car_space_transform, self._clip_region)
+        polygon = self._blindspot_on_lane_line(side) if ui_state.drive_screen_style == 1 else None
+        if polygon is not None:
+          draw_polygon(self._rect, polygon, rl.Color(color.r, color.g, color.b, 70))
+        else:
+          polygon = project_blindspot_barrier(self._path.raw_points[:max_idx + 1], shift, self._car_space_transform, self._clip_region)
         for quad in blindspot_barrier_quads(polygon):
           draw_polygon(self._rect, quad, color)
+
+  def _blindspot_on_lane_line(self, side: str) -> np.ndarray | None:
+    """Simple screen: a band on the road just outside the lane line, None while the line is not seen well."""
+    i = 1 if side == "left" else 2
+    line = self._lane_lines[i].raw_points
+    self._blindspot_on_line[side] = follow_lane_line(self._blindspot_on_line[side], float(self._lane_line_probs[i]))
+    if not self._blindspot_on_line[side] or line.shape[0] < 2:
+      return None
+    outward = -0.75 if side == "left" else 0.75
+    max_idx = self._get_path_length_idx(line[:, 0], 40.0)
+    polygon = native_geometry.project_ribbon(line, 0.6, 0.0, max_idx, self._car_space_transform, self._clip_region,
+                                             False, y_shift=outward)
+    return polygon if len(polygon) >= 6 else None
 
   def _draw_path(self, sm):
     """Draw path with dynamic coloring based on mode and throttle state."""
@@ -504,6 +536,11 @@ class ModelRenderer(Widget):
       # Blend throttle/no throttle colors based on transition
       blend_factor = round(self._blend_filter.x * 100) / 100
       blended_colors = self._blend_colors(NO_THROTTLE_COLORS, THROTTLE_COLORS, blend_factor)
+      if ui_state.drive_screen_style == 1:
+        accel = sm['carControl'].actuators.accel if self._longitudinal_control and sm['carControl'].longActive else 0.0
+        self._slowing = is_slowing(self._slowing, accel, sm['carState'].vEgo)
+        self._display_clock.update_filter(self._slowing_filter, int(self._slowing))
+        blended_colors = self._blend_colors(THROTTLE_COLORS, SLOWING_COLORS, round(self._slowing_filter.x * 100) / 100)
       gradient = Gradient(
         start=(0.0, 1.0),  # Bottom of path
         end=(0.0, 0.0),  # Top of path
@@ -533,6 +570,10 @@ class ModelRenderer(Widget):
       if not lead.rect or lead.color is None:
         continue
 
+      if ui_state.drive_screen_style == 1:
+        self._draw_lead_corners(lead)
+        continue
+
       pts = lead.rect
       c = lead.color
 
@@ -542,7 +583,28 @@ class ModelRenderer(Widget):
       rl.draw_line_ex(pts[1], pts[2], thickness, c)
       rl.draw_line_ex(pts[2], pts[3], thickness, c)
       rl.draw_line_ex(pts[3], pts[0], thickness, c)
-    
+
+  def _draw_lead_corners(self, lead: LeadVehicle) -> None:
+    (left, top), (right, bottom) = lead.rect[0], lead.rect[2]
+    top = max(top, min(self._rect.y + LEAD_TOP, bottom - 16))
+    bottom = min(bottom, self._rect.y + LEAD_BOTTOM)
+    if bottom - top >= 16 and right - left >= 16:  # right behind a car only the distance fits
+      arm = min(max(8.0, (right - left) * 0.16), 24.0, (bottom - top) / 2)
+      white = rl.Color(255, 255, 255, 235)
+      for x, dx in ((left, arm), (right, -arm)):
+        for y, dy in ((top, arm), (bottom, -arm)):
+          rl.draw_line_ex(rl.Vector2(x, y + dy), rl.Vector2(x, y), 3.0, white)
+          rl.draw_line_ex(rl.Vector2(x - (1.5 if dx > 0 else -1.5), y), rl.Vector2(x + dx, y), 3.0, white)
+
+    metric = ui_state.is_metric
+    text = f"{lead.d_rel:.0f}m" if metric else f"{lead.d_rel * 3.28084:.0f}ft"
+    size = measure_text_cached(self._font_display, text, 15)
+    w, h = size.x + 18, 22
+    x = max((left + right) / 2 - w / 2, self._rect.x + MARGIN + SPEED_W + 6)
+    y = min(bottom + 5, self._rect.y + LEAD_BOTTOM - h)
+    rl.draw_rectangle_rounded(rl.Rectangle(x, y, w, h), 1.0, 8, rl.Color(20, 24, 28, 215))
+    rl.draw_text_ex(self._font_display, text, rl.Vector2(x + 9, y + (h - size.y) / 2), 15, 0, rl.WHITE)
+
   @staticmethod
   def _get_path_length_idx(pos_x_array: np.ndarray, path_height: float) -> int:
     """Get the index corresponding to the given path height"""
