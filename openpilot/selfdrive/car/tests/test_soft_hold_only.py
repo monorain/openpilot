@@ -139,6 +139,41 @@ def test_soft_hold_ends_when_openpilot_cannot_engage(monkeypatch, blocked):
   assert drive.ended
 
 
+@pytest.mark.parametrize('angle, prepared', [(69., True), (-69., True), (70., False), (-250., False), (446., False)])
+def test_no_hold_is_prepared_with_the_wheel_turned_far(monkeypatch, angle, prepared):
+  drive = Drive(monkeypatch)
+  drive.run(1.0, brakePressed=True, steeringAngleDeg=angle)
+  assert drive.helper._soft_hold_active == prepared
+  drive.run(0.01, brakePressed=False)
+  assert drive.helper._soft_hold_active == (2 if prepared else 0)  # no brake request, not even briefly
+  drive.run(1.0)
+  assert drive.held if prepared else drive.ended and not drive.requests
+
+
+def test_hold_is_prepared_once_the_wheel_is_turned_back(monkeypatch):
+  drive = Drive(monkeypatch)
+  drive.run(1.0, brakePressed=True, steeringAngleDeg=200.)
+  drive.run(0.1, steeringAngleDeg=20.)
+  drive.run(1.0, brakePressed=False)
+  assert drive.held
+
+
+def test_wheel_turned_far_in_the_moment_the_brake_is_released(monkeypatch):
+  drive = Drive(monkeypatch)
+  drive.run(1.0, brakePressed=True, steeringAngleDeg=60.)
+  drive.run(0.01, brakePressed=False, steeringAngleDeg=75.)
+  assert drive.ended and not drive.requests
+
+
+@pytest.mark.parametrize('after', [0.01, 1.0])
+def test_engaged_hold_stays_when_the_wheel_is_turned(monkeypatch, after):
+  drive = Drive(monkeypatch)
+  drive.run(1.0, brakePressed=True)
+  drive.run(after, brakePressed=False)
+  drive.run(1.0, steeringAngleDeg=300.)
+  assert drive.held
+
+
 @pytest.mark.parametrize('cause', ['parkingBrake', 'brakeHoldActive', 'disengaged'])
 def test_soft_hold_ends_with_the_engagement(monkeypatch, cause):
   drive = Drive(monkeypatch)

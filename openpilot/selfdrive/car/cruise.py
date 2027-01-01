@@ -1129,6 +1129,10 @@ class VCruiseCarrot:
   def _check_soft_hold_only(self, CS, CC):
     # The hold needs openpilot engaged. When it could not engage after the brake was released, or disengaged since (cancel button, gear,
     # door, ...), the car is not held for long: end the soft hold as well instead of showing and requesting it any further.
+    # Cruise cannot be turned on with the wheel turned far. Do not prepare a hold then, up to the moment the brake is released: the car
+    # would be braked and let go again within half a second. A hold that is already engaged stays when the wheel is turned.
+    if self.soft_hold_only and self._steering_interlock_active and not CC.enabled and self._brake_pressed_count >= -1:
+      self._soft_hold_active = 0
     if not self.soft_hold_only or self._soft_hold_active == 0 or CS.brakePressed:
       self._soft_hold_engaged = False
     elif CC.enabled:

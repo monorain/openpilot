@@ -168,7 +168,7 @@ These 131 top-level settings (143 including detail and search-only entries) can 
   - Accelerator: ends the hold and turns cruise off.
   - RES/+: ends the hold and continues with cruise. SET/−: ends the hold and turns cruise off, so the car may roll.
   - Pressing the brake again ends the hold; keep it pressed for 0.6 s to prepare it again.
-  - No hold when cruise cannot engage, such as with the wheel turned 70 degrees or more, an open door or another gear. Check for `SoftHold` after releasing the brake, and use P and the parking brake before leaving the seat.
+  - The hold is not prepared while the wheel is turned 70 degrees or more: turn it back before releasing the brake. Once the hold has started, turning the wheel does not end it. There is also no hold when cruise cannot engage, such as with an open door or another gear. Check for `SoftHold` after releasing the brake, and use P and the parking brake before leaving the seat.
 - `SoftHoldGearDelay`: default 20 s (0–60 s). With `SoftHoldOnly` on, the time without a hold after shifting from R, P or N to D, including the first shift from P after starting the car. With the brake kept pressed, the hold is prepared about 0.6 s after this time.
   - A shorter time also covers the first stop after setting off, but can hold the car while you move back and forth to park.
   - RES/+ or SET/− ends the wait at once. With `AutoCruiseControl` on, the wait is always 20 s.
