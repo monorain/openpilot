@@ -183,6 +183,12 @@ def test_tollgate_speed_is_off_by_default(settings, params):
   assert '{"TollgateSpeed", {PERSISTENT, INT, "0"}}' in PARAMS_KEYS_PATH.read_text(encoding="utf-8")
 
 
+def test_casper_lever_turn_is_off_by_default(settings, params):
+  lever = next(p for p in params if p["name"] == "CasperLeverTurn")
+  assert (lever["min"], lever["max"], lever["default"], lever["unit"], lever["risk"]) == (0, 80, 0, 5, "high")
+  assert '{"CasperLeverTurn", {PERSISTENT, INT, "0"}}' in PARAMS_KEYS_PATH.read_text(encoding="utf-8")
+
+
 def test_casper_restart_method_is_off_by_default_with_separate_times(settings, params):
   by_name = {p["name"]: p for p in params}
   mode = by_name["CasperRestartMode"]

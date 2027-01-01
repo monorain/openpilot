@@ -560,6 +560,7 @@
               "zh": "拨杆操作",
               "params": [
                 "BlinkerLatchedTurn",
+                "CasperLeverTurn",
                 "LaneChangeLeverWait"
               ]
             }
@@ -3229,6 +3230,24 @@
       "cgroup": "转向",
       "ctitle": "转向灯拨杆区分转弯/变道 (km/h, 0=关)",
       "cdescr": "0: 关闭\n不超过设定车速时，轻拨闪两次后将拨杆推到底视为转弯。\n其他情况视为变道。仅适用于支持的现代 CAN-FD 车辆。",
+      "min": 0,
+      "max": 80,
+      "default": 0,
+      "unit": 5,
+      "display_unit": "speedKph",
+      "risk": "high"
+    },
+    {
+      "group": "조향일반",
+      "name": "CasperLeverTurn",
+      "title": "[시험] 깜빡이 고정은 회전으로 판단 (km/h, 0=끔)",
+      "descr": "0: 사용 안 함\n설정속도 이하에서 레버를 짧게 치면 차선변경, 고정하면 좌우회전으로 판단함. 권장 60.\n고정한 채 40km/h 이상: 차선변경을 기다림. 브레이크 없이 그쪽으로 핸들을 살짝 밀면 시작함.\n고정한 채 40km/h 미만: 회전으로 판단함. 급한 회전은 직접 핸들을 돌려야 함.\n가솔린 캐스퍼 전용.",
+      "egroup": "LAT",
+      "etitle": "[Trial] Latched turn signal means a turn (km/h, 0=off)",
+      "edescr": "0: Off\nAt or below this speed a short press is a lane change and a latched lever a left/right turn. 60 recommended.\nLatched at 40 km/h or more: the lane change waits until you steer gently to that side without braking.\nLatched below 40 km/h: a turn. Steer sharp turns yourself.\nGasoline Casper only.",
+      "cgroup": "转向",
+      "ctitle": "[试验] 锁定转向灯视为转弯 (km/h, 0=关)",
+      "cdescr": "0: 关闭\n不超过设定车速时，轻拨视为变道，锁定视为左右转弯。建议 60。\n锁定且不低于 40km/h: 等待变道，不踩刹车并向该侧轻转方向盘后开始。\n锁定且低于 40km/h: 视为转弯。急弯需自行转动方向盘。\n仅适用于汽油版 Casper。",
       "min": 0,
       "max": 80,
       "default": 0,

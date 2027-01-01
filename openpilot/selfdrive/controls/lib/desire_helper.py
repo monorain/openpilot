@@ -24,6 +24,7 @@ from openpilot.selfdrive.controls.lib.desire_lib.side_state import SideState
 from openpilot.selfdrive.controls.lib.desire_lib.atc_gap import target_front_clear
 from openpilot.selfdrive.controls.lib.desire_lib.front_gap import DrivenObjects
 from openpilot.selfdrive.controls.lib.desire_lib.maneuver_classifier import classify_maneuver_type
+from openpilot.selfdrive.controls.lib.desire_lib.casper_lever import CasperLever
 from openpilot.selfdrive.controls.lib.desire_lib.lever import LEVER_REQUEST_WAIT_S, LaneCrossing, LeverForcedTurn, LeverRequestWait, lever_maneuver
 
 # Without a model-detected crossing, a lever press this early in laneChangeFinishing is still the driver
@@ -64,6 +65,8 @@ class DesireHelper:
     # The only car whose radar lists the next lanes without radarState having them (see front_gap.py).
     self.driven_objects = DrivenObjects() if fingerprint == 'HYUNDAI_CASPER' else None
     self.object_points = ()
+    self.casper_lever = CasperLever() if fingerprint == 'HYUNDAI_CASPER' else None
+    self.casper_turn_guess = False  # the speed/lane-line guess also says turn during a latched one
     self.tbt_lane_signal = False
     self.tbt_lane_input = False
     self.bluetooth_lane_signal = BLINKER_NONE
@@ -145,6 +148,7 @@ class DesireHelper:
     self.laneChangeDelay = 0.0
     self.blinkerLatchedTurn = 0.0  # m/s, 0 = off
     self.laneChangeLeverWait = False
+    self.casperLeverTurn = 0.0  # m/s, 0 = off
 
     # misc
     self.prev_desire_enabled = False
@@ -186,6 +190,8 @@ class DesireHelper:
       self.laneChangeDelay = self.params.get_float("LaneChangeDelay") * 0.1
       self.blinkerLatchedTurn = self.params.get_int("BlinkerLatchedTurn") * CV.KPH_TO_MS
       self.laneChangeLeverWait = self.params.get_bool("LaneChangeLeverWait")
+      if self.casper_lever is not None:
+        self.casperLeverTurn = self.params.get_int("CasperLeverTurn") * CV.KPH_TO_MS
 
   def _check_desire_state(self, modeldata, carstate, maneuver_type):
     desire_state = modeldata.meta.desireState
@@ -736,6 +742,17 @@ class DesireHelper:
       self.atc_repeat_crossed = self.next_lane_change = False
       self.lane_change_ll_prob = 1.0
 
+    lever_push = False
+    repeat_turn = False
+    casper_type, casper_wait = (None, False)
+    if self.casper_lever is not None and self.casperLeverTurn <= 0:
+      self.casper_lever.reset()
+    elif self.casper_lever is not None:
+      toward = carstate.steeringPressed and ((carstate.steeringTorque > 0) if target_left else (carstate.steeringTorque < 0))
+      casper_type, casper_wait, lever_push = self.casper_lever.update(
+        self.casperLeverTurn, lever if driver_enabled else 0, driver_st if driver_enabled else BLINKER_NONE, v_ego,
+        toward, carstate.brakePressed, atc_lane_change_requested)
+
     # ───────────────────────── FSM ─────────────────────────
     if cancel_atc_change or not lateral_active or self.lane_change_timer > LANE_CHANGE_TIME_MAX or trailer_maneuver_blocked:
       self.lane_change_state = LaneChangeState.off
@@ -778,7 +795,15 @@ class DesireHelper:
       # BlinkerLatchedTurn: the driver's lever replaces the speed/lane-line guess (see lever_maneuver).
       lever_type, lever_undecided = (None, False)
       if driver_enabled and side is not None:
-        lever_type, lever_undecided = lever_maneuver(lever, v_ego, self.blinkerLatchedTurn, forced_turn)
+        if self.casper_lever is not None:
+          lever_type, lever_undecided = casper_type, casper_wait
+          # The model remembers the start of a request for 5 s, and a latch can come long before the corner. Ask again
+          # when the guess sees the turn too, which is when the request would have started without the lever.
+          turn_guess = casper_type == "turn" and new_type == "turn"
+          repeat_turn = turn_guess and not self.casper_turn_guess and self.turn_direction != TurnDirection.none
+          self.casper_turn_guess = turn_guess
+        else:
+          lever_type, lever_undecided = lever_maneuver(lever, v_ego, self.blinkerLatchedTurn, forced_turn)
       if lever_type is not None:
         new_type = lever_type
       lever_decided_turn = lever_type == "turn"
@@ -834,7 +859,8 @@ class DesireHelper:
 
         if self.lane_change_state == LaneChangeState.off:
           # A lever press while the lamp is still flashing has no lamp edge but is still a fresh request.
-          driver_desire_started = driver_enabled and (driver_changed or stalk_press == blinker_state)
+          # So is a push on the steering wheel while the lever stays latched (CasperLever).
+          driver_desire_started = driver_enabled and (driver_changed or stalk_press == blinker_state or lever_push)
           if desire_enabled and (not self.prev_desire_enabled or driver_desire_started) and \
              not below_lane_change_speed and side is not None:
             self.lane_change_state = LaneChangeState.preLaneChange
@@ -859,6 +885,8 @@ class DesireHelper:
             # torque direction cond
             torque_cond = (carstate.steeringTorque > 0) if blinker_state == BLINKER_LEFT else (carstate.steeringTorque < 0)
             torque_applied = carstate.steeringPressed and torque_cond
+            # That push only asks for the change: it never overrules a car beside or ahead, or a line.
+            torque_override = torque_applied and not lever_push
 
             # BSD config
             ignore_bsd = (self.laneChangeBsd < 0)
@@ -906,17 +934,17 @@ class DesireHelper:
               can_start = False
               if start_gate and not lever_undecided and signal_ready:
                 if solid_line_blocked:
-                  if atc_line_release or (torque_applied and not (bsd_active and block_lanechange_bsd)):
+                  if atc_line_release or (torque_override and not (bsd_active and block_lanechange_bsd)):
                     can_start = True
                 elif bsd_active:
-                  if torque_applied and (not block_lanechange_bsd):
+                  if torque_override and (not block_lanechange_bsd):
                     can_start = True
                 elif driver_enabled and side.front_gap.blocked:
                   # The driver may overrule a car ahead in that lane by steering, as with the blind spot.
-                  if torque_applied and side.lane_change_available_geom and not block_lanechange_bsd:
+                  if torque_override and side.lane_change_available_geom and not block_lanechange_bsd:
                     can_start = True
                 elif self.laneChangeNeedTorque > 0 or (self.next_lane_change and not atc_repeat_ready):
-                  if torque_applied:
+                  if torque_applied and (not lever_push or side.lane_change_available):
                     can_start = True
                 elif driver_enabled and self.atc_unverified_lamp == blinker_state:
                   can_start = torque_applied and (side.lane_change_available or atc_line_release)
@@ -1060,6 +1088,8 @@ class DesireHelper:
         self.keep_pulse_timer = 0.0
       elif self.desire in (log.Desire.keepLeft, log.Desire.keepRight):
         self.desire = log.Desire.none
+    if repeat_turn:
+      self.desire = log.Desire.none  # for one frame: the model takes the rising edge
 
     # Origin is latched before injected lamps can look like driver input.
     # preLaneChange is deliberately excluded: indicate only actual lane changes.

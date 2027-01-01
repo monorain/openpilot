@@ -168,6 +168,7 @@ VEHICLE_NAVI_CURVE_LOOKUP_VALS = (
 VEHICLE_NAVI_CURVE_ALLOWED_LINK_CLASSES = VEHICLE_NAVI_CONTROLLED_ACCESS_LINK_CLASSES  # Freeway (1), IC (2), JC (3)
 VEHICLE_NAVI_CURVE_SEGMENT_TIMEOUT_NS = 600_000_000_000  # 0x099/0x4B9 ADASIS SEGMENT is event-driven (~300s refresh); 0x364/0x4A3 2s gates liveness
 VEHICLE_NAVI_RAMP_FRWINFO_VALUES = (1, 2, 3, 4)  # Fork warning within ~500 m
+CASPER_LATCH_FRAMES = 60  # 0.6 s: short presses last at most 0.45 s, latches at least 1.9 s (see casper_lever.py)
 VEHICLE_NAVI_RAMP_HOLD_NS = 6_000_000_000  # Keep armed ramp preview across blinker-off -> ramp-entry handoff
 VEHICLE_NAVI_RAMP_TBT_JUNCTION_TOLERANCE = 200.0  # Allow TBT rounding and taper/turn-point offsets
 VEHICLE_NAVI_RAMP_TBT_HOLD_POSITION_TOLERANCE = 60.0
@@ -464,6 +465,8 @@ class CarState(CarStateBase):
     self.blinker_stalks = None
     self.left_stalk_prev = self.right_stalk_prev = False
     self.left_blinker_stalk_count = self.right_blinker_stalk_count = 0
+    self.casper_lever_enabled = False
+    self.casper_lever_frame = self.casper_lever_held = self.casper_lever_side = 0
     self.doors_seatbelts = None
     self.cruise_buttons_alt2 = None
     self.blindspots_front_corner_1 = None
@@ -891,6 +894,8 @@ class CarState(CarStateBase):
     ret.yawRate = cp.vl["ESP12"]["YAW_RATE"]
     ret.leftBlinker, ret.rightBlinker = self.update_blinker_from_lamp(
       50, cp.vl["CGW1"]["CF_Gway_TurnSigLh"], cp.vl["CGW1"]["CF_Gway_TurnSigRh"])
+    if self.CP.carFingerprint == CAR.HYUNDAI_CASPER:
+      self._update_casper_lever(ret, bool(cp.vl["CGW1"]["CF_Gway_TSigLHSw"]), bool(cp.vl["CGW1"]["CF_Gway_TSigRHSw"]))
     ret.steeringTorque = cp.vl["MDPS12"]["CR_Mdps_StrColTq"]
     ret.steeringTorqueEps = cp.vl["MDPS12"]["CR_Mdps_OutTq"]
     ret.steeringPressed = self.update_steering_pressed(abs(ret.steeringTorque) > self.params.STEER_THRESHOLD, 5)
@@ -1356,6 +1361,17 @@ class CarState(CarStateBase):
       ret.blinkerLever = 1 if tap else 2 if (left_stalk or right_stalk) else 0
     ret.leftBlinkerStalkCount = self.left_blinker_stalk_count
     ret.rightBlinkerStalkCount = self.right_blinker_stalk_count
+
+  def _update_casper_lever(self, ret, left: bool, right: bool):
+    """CasperLeverTurn: blinkerLever from the CGW1 lever switch, which has no one-touch bit: latched after CASPER_LATCH_FRAMES."""
+    if self.casper_lever_frame % 100 == 0:
+      self.casper_lever_enabled = self.op_params.get_int("CasperLeverTurn") > 0
+    self.casper_lever_frame += 1
+    side = 1 if left and not right else 2 if right and not left else 0
+    self.casper_lever_held = self.casper_lever_held + 1 if side and side == self.casper_lever_side else 0
+    self.casper_lever_side = side
+    if self.casper_lever_enabled and side:
+      ret.blinkerLever = 2 if self.casper_lever_held >= CASPER_LATCH_FRAMES else 1
 
   def _hold_speedcam_decel(self, button_events, decel_long_press):
     """Always-on flexible section mode does not intercept cruise -; pass all events straight to cruise.py."""
