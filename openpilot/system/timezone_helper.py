@@ -6,7 +6,9 @@ GPS는 UTC(절대시각)만 주므로, 화면에 "그 나라의 로컬 시각"�
 
   1) app   - 캐롯 앱이 보낸 타임존 (carrot_serv) -- 가장 신뢰
   2) wifi  - 인터넷(IP 기반 지오로케이션)으로 받은 타임존
-  3) gps   - GPS 경도 기반 근사 (오프라인 최후 수단, DST 미반영)
+  3) default - 한국 시간(Asia/Seoul). 아직 아무 타임존도 받지 못한 기기에 적용
+  4) gps   - GPS 경도 기반 근사 (오프라인 최후 수단, DST 미반영)
+             서울(동경 127도)은 UTC+8로 계산되므로 기본값을 덮어쓰지 않는다.
 
 시간대 데이터를 /data/etc/localtime 일반 파일에 저장하고 이름과 출처를 Params에 기록합니다.
 낮은 우선순위 출처(gps)는 높은 출처(app/wifi)가 설정한 값을 덮어쓰지 않는다.
@@ -20,7 +22,8 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.system.zone_file import install_zone, zone_path
 
 # 숫자가 클수록 더 신뢰. ""(미설정)은 0.
-SOURCE_PRIORITY = {"": 0, "gps": 1, "wifi": 2, "app": 3}
+SOURCE_PRIORITY = {"": 0, "gps": 1, "default": 2, "wifi": 3, "app": 4}
+DEFAULT_TIMEZONE = "Asia/Seoul"
 
 
 def _valid_zone(tz: str) -> bool:
@@ -53,6 +56,14 @@ def apply_timezone(tz: str, source: str, params: Params | None = None) -> bool:
   params.put("TimezoneSource", source)
   cloudlog.info(f"timezone: set to {tz} (source={source})")
   return True
+
+
+def apply_default_timezone(params: Params | None = None) -> bool:
+  """app/wifi 타임존이 없을 때만 한국 시간으로 시작한다. 이후 app/wifi 값이 오면 그 값으로 바뀐다."""
+  params = params or Params()
+  if SOURCE_PRIORITY.get(current_source(params), 0) >= SOURCE_PRIORITY["default"]:
+    return False
+  return apply_timezone(DEFAULT_TIMEZONE, "default", params)
 
 
 def timezone_from_internet(timeout: float = 5.0) -> str | None:
