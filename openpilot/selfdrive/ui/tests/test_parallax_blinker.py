@@ -138,3 +138,16 @@ def test_never_preempts_carrot_or_driver_alerts(display):
     ss.alertSize, ss.alertType, ss.alertText1 = 'mid', event, 'Existing message'
     alert = renderer.get_alert(sm)
     assert alert.text1 == ss.alertText1 and alert.alert_type == event
+
+
+@pytest.mark.parametrize('style', [0, 1])
+def test_soft_hold_alert_leaves_the_simple_screen_to_the_hold_lamp(display, style):
+  sm, renderer = display
+  sys.modules['openpilot.selfdrive.ui.ui_state'].ui_state.drive_screen_style = style
+  ss = sm['selfdriveState']
+  ss.alertSize, ss.alertType, ss.alertText1 = 'small', 'softHold/warning', 'SoftHold'
+  alert, gone = renderer.will_render()
+  assert (alert is None and gone) if style == 1 else alert.text1 == 'SoftHold'
+  # Any other warning still shows, also while the car is held.
+  ss.alertType, ss.alertText1 = 'steerSaturated/warning', 'Existing message'
+  assert renderer.get_alert(sm).text1 == 'Existing message'

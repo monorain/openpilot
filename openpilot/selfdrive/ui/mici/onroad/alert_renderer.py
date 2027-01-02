@@ -168,6 +168,10 @@ class AlertRenderer(Widget):
         self._prev_alert = None
       return signal
 
+    # The simple screen has its own HOLD lamp; this alert would cover the whole picture for as long as the car is held.
+    if ss.alertType.startswith('softHold/') and ui_state.drive_screen_style == 1:
+      return None
+
     # Return current alert
     ret = Alert(text1=ss.alertText1, text2=ss.alertText2, size=ss.alertSize.raw, status=ss.alertStatus.raw,
                 visual_alert=ss.alertHudVisual, alert_type=ss.alertType)

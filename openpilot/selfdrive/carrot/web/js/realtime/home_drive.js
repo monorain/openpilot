@@ -215,6 +215,7 @@ window.HomeDrive = (() => {
   const ALERT_SIZE_MID = 2;
   const ALERT_SIZE_FULL = 3;
   const ONROAD_ALERT_SCALE = 1.5;
+  const SOFT_HOLD_ALERT_SCALE = 0.6;  // stays up for the whole stop, so it must not cover the road
   const defaultParams = {
     IsMetric: 1,
     ShowPathEnd: 0,
@@ -1338,7 +1339,8 @@ window.HomeDrive = (() => {
         ? 40
         : (longPrimaryText ? 44 : 48);
     const secondaryBase = alertSize === ALERT_SIZE_SMALL ? 0 : (alertSize === ALERT_SIZE_MID ? 20 : 24);
-    const fontSize1 = clamp(
+    const holdScale = alertType.startsWith("softHold/") ? SOFT_HOLD_ALERT_SCALE : 1;
+    const fontSize1 = holdScale * clamp(
       Math.round(primaryBase * textScale * ONROAD_ALERT_SCALE),
       Math.round((alertSize === ALERT_SIZE_SMALL ? 16 : alertSize === ALERT_SIZE_MID ? 20 : 22) * ONROAD_ALERT_SCALE),
       Math.round((alertSize === ALERT_SIZE_SMALL ? 32 : alertSize === ALERT_SIZE_MID ? 40 : 44) * ONROAD_ALERT_SCALE),
