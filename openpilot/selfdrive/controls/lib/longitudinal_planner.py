@@ -23,6 +23,7 @@ from openpilot.selfdrive.controls.lib.longitudinal_preview import (
   get_lead_preview_request,
   rate_limit_preview,
 )
+from openpilot.selfdrive.controls.lib.longitudinal_standstill_gap import StandstillGap
 from openpilot.selfdrive.controls.lib.queue_follow import QueueFollow
 from openpilot.selfdrive.controls.lib.turn_accel import get_future_curvature, limit_accel_in_turns
 from openpilot.selfdrive.car.cruise import V_CRUISE_MAX, V_CRUISE_UNSET
@@ -78,6 +79,7 @@ class LongitudinalPlanner:
     self.lead_preview_action_time = 0.0
     self.lead_preview_accel = 0.0
     self.queue_follow = QueueFollow()
+    self.standstill_gap = StandstillGap()
     self.lead_track_ids = [-1, -1]
     self.lead_track_frames = [0, 0]
 
@@ -315,6 +317,7 @@ class LongitudinalPlanner:
       a_change_cost_starting=carrot.aChangeCostStarting,
       lead_accel_response_enabled=lead_accel_response_enabled,
       rolling_relief=rolling_relief,
+      standstill_gap=self.standstill_gap,
       lead_gap_enabled=(
         not reset_state and not sm['carState'].gasPressed
         and not force_slow_decel and not carrot.lane_change_active

@@ -419,7 +419,8 @@ class LongitudinalMpc:
              measured_a_ego=0.0,
              cutout_relief_enabled=False,
              tesla_stop_distance=None,
-             rolling_relief=0.0):
+             rolling_relief=0.0,
+             standstill_gap=None):
     tesla_stop_active = (tesla_stop_distance is not None and not reset_state
                          and math.isfinite(tesla_stop_distance) and 0 <= tesla_stop_distance < 255)
     if tesla_stop_active:
@@ -490,6 +491,11 @@ class LongitudinalMpc:
             radarstate.leadOne, v_ego, T_IDXS, t_follow, stop_distance,
           )
       x_obstacles = np.column_stack([lead_0_follow_obstacle, lead_1_obstacle, cruise_obstacle, x2])
+      if standstill_gap is not None:
+        # Only for a lead that is stopping or standing. StopDistanceCarrot and the gap while driving stay as set.
+        x_obstacles[:, :2] -= standstill_gap.margins(
+          extra=carrot.stop_distance_extra, enabled=lead_gap_enabled and not reset_state, dt=self.dt,
+          leads=(radarstate.leadOne, radarstate.leadTwo), lead_speeds=(lead_xv_0[:,1], lead_xv_1[:,1]))
       # Only currently selected leadOne/leadTwo may constrain braking.
       # Entry snapshots and lane-change credit guards never add obstacles.
       self.source = SOURCES[np.argmin(x_obstacles[0])]

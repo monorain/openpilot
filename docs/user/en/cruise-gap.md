@@ -116,6 +116,7 @@ Vehicle response can vary. This experimental feature cannot guarantee braking fo
 | Setting | Stored-value interpretation | Direction when increased or moved toward zero |
 |---|---|---|
 | `StopDistanceCarrot` | `600` → 6.00 m | Increases fixed clearance to a stopped lead |
+| `StopDistanceExtra` | `150` → 1.50 m, `0` = off | Increases only the distance behind a stopping lead |
 | `VEgoStopping` | `50` → 0.50 m/s | Higher values enter stopping state at a higher planned speed |
 | `AChangeCostStarting` | MPC acceleration-change cost | Higher values smooth initial acceleration changes |
 
@@ -126,6 +127,15 @@ Range 400–1000 cm, step 10 cm. The code divides by 100 and uses it as the fixe
     ego braking distance + time gap × ego speed + StopDistance - lead braking distance
 
 It is therefore not the actual moving following distance. Its direct effect is clearest near zero speed behind a stopped lead. When there is no active `leadOne` but the camera model consistently associates a stationary vehicle with the E2E stop endpoint, the planner first corrects that endpoint toward the inferred vehicle position and then applies this fixed clearance. No SCC/radar object is created. Although the catalog description says “stop position ×0.8,” the running code does not apply 0.8.
+
+### `StopDistanceExtra`
+
+Range 0–300 cm, step 10 cm, default `0` (off). It increases only the distance behind a stopping or standing lead; `StopDistanceCarrot` also lengthens the gap at every speed.
+
+- It starts when the predicted lead speed falls below 15 km/h and is full at 5 km/h or below, so the gap also widens in slow queues.
+- It is removed within 0.5 s once the lead pulls away, so it does not delay the launch.
+- It does not apply to stops without a lead or to soft hold.
+- The real gap grows by less than the setting. Recalculating 16 recorded stops gave about 0.6 m at `100` and 0.9 m at `150` (median). This has not been measured on the road.
 
 ### `StoppingAccel` · Stopping acceleration
 

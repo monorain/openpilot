@@ -1527,6 +1527,23 @@
     },
     {
       "group": "주행튜닝",
+      "name": "StopDistanceExtra",
+      "title": "추가 정차 거리 (cm, 0=끔)",
+      "descr": "0: 사용 안 함\n앞차가 느려져 멈출 때만 거리를 더해 더 뒤에 정차함. 15km/h부터 더하기 시작해 5km/h 이하에서 모두 더함.\n주행 중 차간거리는 그대로이고, 앞차가 출발하면 더한 거리를 바로 없앰.\n실제로는 설정값보다 적게 늘어남. 150이면 약 0.9m(계산값).",
+      "egroup": "LONG",
+      "etitle": "Extra standstill distance (cm, 0=off)",
+      "edescr": "0: Off\nAdds distance only behind a lead that is stopping or standing: starts at 15 km/h and is full at 5 km/h or below.\nThe gap while driving is unchanged, and the extra ends as soon as the lead pulls away.\nThe real gap grows by less than the setting: about 0.9 m at 150 (calculated).",
+      "cgroup": "纵向控制",
+      "ctitle": "额外停车距离 (cm, 0=关)",
+      "cdescr": "0: 关闭\n仅在前车减速停车或已停住时增加距离：低于 15km/h 开始增加，5km/h 及以下全部增加。\n行驶中的车距不变，前车驶离后立即取消。\n实际增加量小于设定值：150 时约 0.9m（计算值）。",
+      "min": 0,
+      "max": 300,
+      "default": 0,
+      "unit": 10,
+      "display_unit": "distanceCm"
+    },
+    {
+      "group": "주행튜닝",
       "name": "AChangeCostStarting",
       "title": "AChangeCostStarting",
       "descr": "출발 가속을 제한함.\n0: 빠른 가속",

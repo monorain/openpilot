@@ -104,6 +104,7 @@ class CarrotPlanner:
     self.vFilter = MyMovingAverage(10)
     #self.t_follow_prev = self.get_T_FOLLOW()
     self.stop_distance = 6.0
+    self.stop_distance_extra = 0.0
     self.fakeCruiseDistance = 0.0
     self.xState = XState.cruise
     self.xStop = 0.0
@@ -230,6 +231,7 @@ class CarrotPlanner:
       self.cruiseMaxVals6 = self.params.get_float("CruiseMaxVals6") / 100.
     elif self.params_count == 40:
       self.stop_distance = self.params.get_float("StopDistanceCarrot") / 100.
+      self.stop_distance_extra = self.params.get_float("StopDistanceExtra") / 100.
       self.eco_over_speed = self.params.get_int("CruiseEcoControl")
       self.autoNaviSpeedDecelRate = float(self.params.get_int("AutoNaviSpeedDecelRate")) * 0.01
       self.aChangeCostStarting = self.params.get_float("AChangeCostStarting")

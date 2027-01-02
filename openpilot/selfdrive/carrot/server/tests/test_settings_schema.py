@@ -183,6 +183,12 @@ def test_tollgate_speed_is_off_by_default(settings, params):
   assert '{"TollgateSpeed", {PERSISTENT, INT, "0"}}' in PARAMS_KEYS_PATH.read_text(encoding="utf-8")
 
 
+def test_extra_standstill_distance_is_off_by_default(settings, params):
+  extra = next(p for p in params if p["name"] == "StopDistanceExtra")
+  assert (extra["min"], extra["max"], extra["default"], extra["unit"]) == (0, 300, 0, 10)
+  assert '{"StopDistanceExtra", {PERSISTENT, INT, "0"}}' in PARAMS_KEYS_PATH.read_text(encoding="utf-8")
+
+
 def test_casper_lever_turn_is_off_by_default(settings, params):
   lever = next(p for p in params if p["name"] == "CasperLeverTurn")
   assert (lever["min"], lever["max"], lever["default"], lever["unit"], lever["risk"]) == (0, 80, 0, 5, "high")
