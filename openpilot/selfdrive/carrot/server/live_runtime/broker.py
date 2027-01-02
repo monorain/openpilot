@@ -190,6 +190,7 @@ class RealtimeBroker:
       "ShowPlotMode",
       "ShowRadarInfo",
       "RadarLatFactor",
+      "DriveScreenStyle",
       "CustomSR",
     )
     snapshot: dict[str, object] = {}

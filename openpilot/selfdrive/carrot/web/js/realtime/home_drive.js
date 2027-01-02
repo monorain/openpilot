@@ -216,6 +216,7 @@ window.HomeDrive = (() => {
   const ALERT_SIZE_FULL = 3;
   const ONROAD_ALERT_SCALE = 1.5;
   const SOFT_HOLD_ALERT_SCALE = 0.6;  // stays up for the whole stop, so it must not cover the road
+  const SIMPLE_HUD_WORDS = new Set(["SOFTHOLD", "AUTOHOLD", "CARROT"]);  // the simple screen says these in its own boxes
   const defaultParams = {
     IsMetric: 1,
     ShowPathEnd: 0,
@@ -229,10 +230,15 @@ window.HomeDrive = (() => {
     ShowPlotMode: 0,
     ShowRadarInfo: 0,
     RadarLatFactor: 0,
+    DriveScreenStyle: 0,
   };
 
   function isMetricDisplay() {
     return finiteNumber(paramsState.IsMetric, defaultParams.IsMetric) !== 0;
+  }
+
+  function isSimpleDriveScreen() {
+    return paramsState.DriveScreenStyle === 1;
   }
 
   function displayDistanceMeters(distanceMeters) {
@@ -1055,6 +1061,7 @@ window.HomeDrive = (() => {
       ShowPlotMode: finiteParamNumber(source.ShowPlotMode, fallback.ShowPlotMode),
       ShowRadarInfo: finiteParamNumber(source.ShowRadarInfo, fallback.ShowRadarInfo),
       RadarLatFactor: finiteParamNumber(source.RadarLatFactor, fallback.RadarLatFactor),
+      DriveScreenStyle: finiteParamNumber(source.DriveScreenStyle, fallback.DriveScreenStyle),
     };
   }
 
@@ -1318,7 +1325,9 @@ window.HomeDrive = (() => {
     const alertSize = finiteNumber(selfdriveState?.alertSize, ALERT_SIZE_NONE);
     const alertStatus = finiteNumber(selfdriveState?.alertStatus, ALERT_STATUS_NORMAL);
 
-    if (alertSize === ALERT_SIZE_NONE || (!text1 && !text2 && !alertType)) {
+    // The simple screen has its own HOLD lamp.
+    const coveredByLamp = isSimpleDriveScreen() && alertType.startsWith("softHold/");
+    if (coveredByLamp || alertSize === ALERT_SIZE_NONE || (!text1 && !text2 && !alertType)) {
       hideOnroadAlert();
       return;
     }
@@ -2158,7 +2167,10 @@ window.HomeDrive = (() => {
       getVisibleRect: getVisibleSourceRect,
       fillRoundedRect,
       strokeRoundedRect,
-      drawText: drawCanvasOutlinedText,
+      drawText(text, ...rest) {
+        if (isSimpleDriveScreen() && SIMPLE_HUD_WORDS.has(text)) return;
+        drawCanvasOutlinedText(text, ...rest);
+      },
     },
     temporal: {
       now: getLeadTemporalNowMs,
@@ -2482,6 +2494,7 @@ window.HomeDrive = (() => {
       overlayState = { ...overlayState, modelV2: synchronizedModel };
     }
     const hudState = runtimeState.hudState;
+    window.CarrotSimpleDriveHud?.update(isSimpleDriveScreen(), hudState, isMetricDisplay());
     if (!isCarrotVisionActive()) {
       if (forceAll || _lastOverlaySig !== "vision-disabled" || _lastHudSig !== "vision-disabled") {
         _lastOverlaySig = "vision-disabled";

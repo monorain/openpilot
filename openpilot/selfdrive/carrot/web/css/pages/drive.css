@@ -1242,3 +1242,214 @@ body[data-page="carrot"] #driveHudCard.driveHudCard--loading {
   animation: record-blink 1s steps(1, end) infinite;
 }
 
+/* ── Simple driving screen (DriveScreenStyle=1), same look as the C4 ── */
+.simple-hud {
+  display: none;
+}
+
+.chud.is-simple .chud-zone--tl,
+.chud.is-simple .chud-zone--tr,
+.chud.is-simple .chud-zone--bl,
+.chud.is-simple .chud-zone--br,
+.chud.is-simple .chud-corner {
+  display: none;
+}
+
+/* --u is one pixel of the C4 design, scaled to the picture. */
+.chud.is-simple .simple-hud,
+.chud.is-simple .chud-zone--tc {
+  --u: clamp(0.8px, min(100cqw / 620, 100cqh / 270), 2.2px);
+}
+
+/* On a small picture the turn arrows move right, clear of the speed. */
+.chud.is-simple .chud-zone--tc {
+  left: max(50%, calc(170 * var(--u) + 100px));
+  padding-top: calc(80 * var(--u));
+}
+
+.chud.is-simple .simple-hud {
+  display: block;
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  color: #fff;
+  font-family: var(--chud-font);
+  font-weight: 900;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.simple-hud [hidden] {
+  display: none;
+}
+
+.simple-hud__chip,
+.simple-hud__speed,
+.simple-hud__hold,
+.simple-hud__reason {
+  position: absolute;
+  box-sizing: border-box;
+  background: rgba(20, 24, 28, 0.86);
+}
+
+.simple-hud__chip {
+  top: calc(12 * var(--u));
+  left: calc(12 * var(--u));
+  height: calc(34 * var(--u));
+  padding: 0 calc(12 * var(--u));
+  border-radius: calc(17 * var(--u));
+  display: flex;
+  align-items: center;
+  gap: calc(10 * var(--u));
+  font-size: calc(20 * var(--u));
+}
+
+.simple-hud__gear {
+  color: #3ddc84;
+}
+
+.simple-hud__light {
+  width: calc(16 * var(--u));
+  height: calc(16 * var(--u));
+  border-radius: 50%;
+  background: #ff3b30;
+}
+
+.simple-hud__light[data-state="green"] {
+  background: #3ddc84;
+}
+
+.simple-hud__speed {
+  left: calc(12 * var(--u));
+  bottom: calc(12 * var(--u));
+  width: calc(150 * var(--u));
+  height: calc(124 * var(--u));
+  border-radius: calc(16 * var(--u));
+  text-align: center;
+}
+
+.simple-hud__value {
+  height: calc(92 * var(--u));
+  line-height: calc(92 * var(--u));
+  font-size: calc(65 * var(--u));
+}
+
+.simple-hud__line {
+  height: calc(18 * var(--u));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: calc(5 * var(--u));
+}
+
+.simple-hud__label {
+  color: #b9c0c7;
+  font-size: calc(15 * var(--u));
+}
+
+.simple-hud__label.is-carrot {
+  color: #00ff00;
+}
+
+.simple-hud__set {
+  color: #b9c0c7;
+  font-size: calc(26 * var(--u));
+}
+
+.simple-hud__set.is-on {
+  color: #3ddc84;
+}
+
+.simple-hud__gap {
+  display: flex;
+  gap: calc(3 * var(--u));
+}
+
+.simple-hud__bar {
+  width: calc(6 * var(--u));
+  height: calc(12 * var(--u));
+  border-radius: calc(2 * var(--u));
+  background: #6b747c;
+}
+
+.simple-hud__bar.is-on {
+  background: #fff;
+}
+
+.simple-hud__stopped {
+  color: #b9c0c7;
+  font-size: calc(17 * var(--u));
+  line-height: calc(18 * var(--u));
+}
+
+.simple-hud__hold,
+.simple-hud__reason {
+  top: calc(12 * var(--u));
+  right: calc(12 * var(--u));
+  border-radius: calc(16 * var(--u));
+}
+
+.simple-hud__hold {
+  width: calc(172 * var(--u));
+  height: calc(42 * var(--u));
+  line-height: calc(42 * var(--u));
+  font-size: calc(20 * var(--u));
+  text-align: center;
+}
+
+/* Like the AUTO HOLD lamp of the car: green while holding, grey while only ready. */
+.simple-hud__hold.is-lamp {
+  width: calc(78 * var(--u));
+  height: calc(34 * var(--u));
+  font-size: calc(18 * var(--u));
+  color: #b9c0c7;
+  border: calc(3 * var(--u)) solid transparent;
+  border-radius: calc(9 * var(--u));
+  box-shadow: inset 0 0 0 calc(2 * var(--u)) currentColor;
+  line-height: calc(28 * var(--u));
+}
+
+.simple-hud__hold.is-lit {
+  color: #3ddc84;
+}
+
+.simple-hud__reason {
+  width: calc(200 * var(--u));
+  height: calc(62 * var(--u));
+  padding: 0 calc(12 * var(--u)) 0 calc(11 * var(--u));
+  display: flex;
+  align-items: center;
+  gap: calc(7 * var(--u));
+}
+
+.simple-hud__icon {
+  flex: none;
+  width: calc(26 * var(--u));
+  height: calc(28 * var(--u));
+  fill: none;
+  stroke: #ffab40;
+  stroke-width: 3;
+  stroke-linejoin: round;
+}
+
+.simple-hud__words {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: calc(7 * var(--u));
+}
+
+.simple-hud__reasonText {
+  font-size: calc(17 * var(--u));
+}
+
+.simple-hud__distance {
+  color: #b9c0c7;
+  font-size: calc(15 * var(--u));
+}
+
+.simple-hud__target {
+  color: #ffab40;
+  font-size: calc(36 * var(--u));
+}
