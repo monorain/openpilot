@@ -932,6 +932,8 @@ window.CarrotVisionReplay = window.CarrotVisionReplay || (() => {
     if (typeof showPage === "function") showPage("carrot", true);
     window.syncCarrotVisionStartOverlay?.();
     window.syncCarrotRealtimeLifecycle?.(true);
+    // The display settings normally come with the live stream, which a replay does not open.
+    if (!window.CarrotLiveRuntimeState?.ok) void window.fetchLiveRuntimeState?.(true);
 
     try {
       const clientProfile = window.CarrotReplayClient?.capabilities?.() || { client: false, mode: "unsupported" };
